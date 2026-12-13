@@ -107,9 +107,12 @@ async function resolveKeyLimit(token: string | null, fallbackLimit: number): Pro
       [tokenHash],
     );
     const custom = result.rows[0]?.rate_limit;
-    const limit = typeof custom === "number" && custom > 0
-      ? Math.min(30, Math.max(1, Math.round(custom)))
-      : fallbackLimit;
+    // 0: a trusted key with no limit (our KinoGo servers); NULL: the default
+    const limit = custom === 0
+      ? 0
+      : typeof custom === "number" && custom > 0
+        ? Math.min(30, Math.max(1, Math.round(custom)))
+        : fallbackLimit;
     if (customKeyLimits.size > 2_000) {
       for (const [key, value] of customKeyLimits) {
         if (value.expiresAt <= now) customKeyLimits.delete(key);
@@ -159,6 +162,18 @@ export async function checkIpRateLimit(
 
   const token = rawToken(request);
   const baseLimit = await resolveKeyLimit(token, fallbackLimit);
+  if (baseLimit === 0) {
+    // a key with no limit: neither counted nor banned, as a master key
+    return {
+      allowed: true,
+      limit: 0,
+      remaining: 0,
+      retryAfter: 0,
+      banned: false,
+      banReason: null,
+      ip,
+    };
+  }
   // The short burst is a system allowance for the default 8 rps. An explicit
   // per-key limit (for example 3 rps) is enforced exactly as configured.
   const burst = baseLimit === fallbackLimit ? defaultBurst : 0;

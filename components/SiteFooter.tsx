@@ -11,9 +11,9 @@ export function SiteFooter() {
           </Link>
           <p>Данные о кино для приложений, ботов и сервисов.</p>
           <p>
-            <a href="https://github.com/nikitagk22/kino-api">Исходный код</a>
+            <a href="https://github.com/oneevil/kino-api">Исходный код</a>
             {" · "}
-            <a href="https://github.com/nikitagk22/kino-api/blob/main/LICENSE">AGPL-3.0-only</a>
+            <a href="https://github.com/oneevil/kino-api/blob/main/LICENSE">AGPL-3.0-only</a>
           </p>
         </div>
         <div className="footer-links">

@@ -48,6 +48,10 @@ RPS = max(0.1, float(os.environ["METADATA_WORKER_RPS"]))
 VERSION = max(2, int(os.environ["METADATA_WORKER_VERSION"]))
 REFRESH_DAYS = max(1, int(os.environ["METADATA_WORKER_REFRESH_DAYS"]))
 NOT_FOUND_DAYS = max(1, int(os.environ["METADATA_WORKER_NOT_FOUND_DAYS"]))
+# Titles released within the last year (or upcoming) that still have no
+# Russian title or overview are refreshed this often: TMDB's Russian translation usually
+# appears days or weeks after the card itself.
+NO_RU_DAYS = max(1, int(os.environ.get("METADATA_WORKER_NO_RU_DAYS") or 7))
 # Prioritize older, genuinely popular titles that still have no poster or no
 # rating at all.  The default threshold (2.0) targets the visible long tail
 # without pulling the huge 0.1-1.0 popularity band to the front.
@@ -59,6 +63,9 @@ WORKER_TIMEZONE = os.environ["METADATA_WORKER_TIMEZONE"]
 RUN_AT = os.environ["METADATA_WORKER_RUN_AT"]
 JOB_NAME = "metadata-enrichment"
 DRY_RUN_SAMPLES = max(0, int(os.environ["METADATA_WORKER_DRY_RUN_SAMPLES"]))
+DB_LOCK_TIMEOUT = max(1, int(os.environ.get("METADATA_WORKER_LOCK_TIMEOUT") or 30))
+DB_COMMAND_TIMEOUT = max(5, int(os.environ.get("METADATA_WORKER_COMMAND_TIMEOUT") or 120))
+PROGRESS_EVERY = 5000
 
 JSON_COLUMNS = {
     "tmdb_posters",
@@ -104,9 +111,20 @@ WHERE i.id > 0
         SELECT 1 FROM title_tmdb_links l
         WHERE l.item_id = i.id AND l.media_type = i.media_type
       )
+      OR (
+        i.metadata_checked_at <= NOW() - ($7::int * INTERVAL '1 day')
+        AND (i.title_ru IS NULL OR btrim(i.title_ru) = '' OR i.title_ru !~ '[А-Яа-яЁё]'
+             OR i.overview_ru IS NULL OR btrim(i.overview_ru) = '' OR i.overview_ru !~ '[А-Яа-яЁё]')
+        AND i.release_date >= to_char(CURRENT_DATE - 365, 'YYYY-MM-DD')
+      )
   )
 ORDER BY
   CASE
+    -- Fresh titles still waiting for a Russian title or overview go first: they are what
+    -- people are watching now.
+    WHEN (i.title_ru IS NULL OR btrim(i.title_ru) = '' OR i.title_ru !~ '[А-Яа-яЁё]'
+          OR i.overview_ru IS NULL OR btrim(i.overview_ru) = '' OR i.overview_ru !~ '[А-Яа-яЁё]')
+      AND i.release_date >= to_char(CURRENT_DATE - 365, 'YYYY-MM-DD') THEN 0
     -- Old, popular titles that still look empty are the most valuable
     -- backfill targets.  This tier runs before the generic IMDb/TV rotation.
     WHEN i.year IS NOT NULL
@@ -427,7 +445,9 @@ async def apply_changes(
                             person["name_ru"],
                             person["profile_path"],
                         )
-                        for person in result.people
+                        # titles are written in parallel and share people: rows locked in one order (by id),
+                        # or two titles' transactions can wait on each other (deadlock)
+                        for person in sorted(result.people, key=lambda p: p["id"])
                     ],
                 )
                 await connection.executemany(
@@ -484,6 +504,27 @@ def compact_value(value: Any, limit: int = 120) -> Any:
 
 
 async def process_item(
+    row: Mapping[str, Any],
+    pool: asyncpg.Pool,
+    session: aiohttp.ClientSession,
+    semaphore: asyncio.Semaphore,
+    stats: Counter,
+    dry_run: bool,
+) -> None:
+    try:
+        await _process_item(row, pool, session, semaphore, stats, dry_run)
+    finally:
+        # KinoGo fork: a line every PROGRESS_EVERY titles, so a long run (and where it stands) is seen in the log
+        stats["done"] += 1
+        if stats["done"] % PROGRESS_EVERY == 0:
+            logger.info(
+                "Metadata enrichment progress: %s done, checked=%s changed=%s not_found=%s errors=%s db_errors=%s",
+                stats["done"], stats["checked"], stats["changed"], stats["not_found"], stats["errors"],
+                stats["db_errors"],
+            )
+
+
+async def _process_item(
     row: Mapping[str, Any],
     pool: asyncpg.Pool,
     session: aiohttp.ClientSession,
@@ -598,6 +639,10 @@ async def run_batch(limit: int, dry_run: bool) -> int:
         database=DB_NAME,
         min_size=2,
         max_size=max(4, CONCURRENCY + 4),
+        # KinoGo fork: a row another session holds (a long transaction) must not stop the run: a write waits
+        # LOCK_TIMEOUT for its lock, any statement COMMAND_TIMEOUT, then fails as that title's db_error
+        command_timeout=DB_COMMAND_TIMEOUT,
+        server_settings={"application_name": "metadata-worker", "lock_timeout": f"{DB_LOCK_TIMEOUT}s"},
     )
     session = aiohttp.ClientSession(
         connector=aiohttp.TCPConnector(limit=CONCURRENCY + 4),
@@ -615,6 +660,7 @@ async def run_batch(limit: int, dry_run: bool) -> int:
                 REFRESH_DAYS,
                 PRIORITY_OLD_YEARS,
                 PRIORITY_POPULARITY,
+                NO_RU_DAYS,
             )
         if not rows:
             logger.info("Metadata enrichment queue is empty")

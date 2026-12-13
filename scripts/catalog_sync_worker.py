@@ -947,7 +947,7 @@ async def apply_upsert(
                 f"unique conflict on {table} with {policy}; resolve the target or use source_wins"
             ) from exc
         LOG.warning("unique conflict on %s; retrying with the scratch pass", table)
-    conflict_sqls = build_conflict_clear(table, rows, excluded.get(table, frozenset()))
+    conflict_sqls = build_conflict_clear(table, rows, excluded)
     scratch_sql = build_scratch_update(meta[table], table, rows, excluded, policy)
     async with target.transaction():
         for conflict_sql in conflict_sqls:

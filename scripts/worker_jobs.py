@@ -215,6 +215,7 @@ JOBS: dict[str, dict[str, Any]] = {
             "actor_limit": "KP_RICH_ACTOR_LIMIT",
             "daily_limit": "KP_RICH_DAILY_LIMIT",
             "max_runtime_minutes": "KP_RICH_MAX_RUNTIME_MINUTES",
+            "concurrency": "KP_RICH_CONCURRENCY",
         },
     },
     "episode-backfill": {

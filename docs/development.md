@@ -11,7 +11,7 @@
 ## Локальная среда
 
 ```bash
-git clone https://github.com/nikitagk22/kino-api.git
+git clone https://github.com/oneevil/kino-api.git
 cd kino-api
 npm ci
 cp .env.example .env

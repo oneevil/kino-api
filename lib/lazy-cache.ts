@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { query, withClient } from "./db";
 import { readAniSkipDump } from "./aniskip-dump";
+import { introDbDumpLoaded, readIntroDbDump } from "./introdb-dump";
 import { resolveImdbId } from "./imdb";
 import { fetchSkipdbApiEntry, readSkipdbSegments, recordSkipdbDemand, recordSkipdbExactHit, type SkipdbIdentity } from "./skipdb";
 import {
@@ -1515,6 +1516,16 @@ async function fetchIntroDbAppProvider(input: IntroDbInput): Promise<SkipProvide
   }
   if (input.type === "tv" && (input.season === undefined || input.episode === undefined)) {
     return { status: "skipped", markers: null, updatedAt: null, variants: [], flags: emptySkipFlags() };
+  }
+  // KinoGo fork: IntroDB's daily dump (lib/introdb-dump.ts) answers once it is laid; its API only before that
+  try {
+    if (await introDbDumpLoaded()) {
+      const tv = input.type === "tv";
+      const dump = await readIntroDbDump(input.imdbId, tv ? input.season : undefined, tv ? input.episode : undefined, input.durationMs);
+      return dump ?? { status: "not_found", markers: null, updatedAt: new Date(), variants: [], flags: emptySkipFlags(), durationMs: input.durationMs ?? null, retryAfter: null };
+    }
+  } catch (cause) {
+    console.warn("[lazy-enrichment] IntroDB dump read failed", cause);
   }
   try {
     const base = apiBase(process.env.INTRODB_APP_API_BASE);

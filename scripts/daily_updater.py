@@ -85,6 +85,11 @@ ANIME_LOOKUP_BATCH_SIZE = max(1, int(os.environ["ANIME_LOOKUP_BATCH_SIZE"]))
 APBUGALL_LOOKUP_DAYS = max(1, int(os.environ["APBUGALL_LOOKUP_DAYS"]))
 APBUGALL_LOOKUP_BATCH_SIZE = max(1, int(os.environ["APBUGALL_LOOKUP_BATCH_SIZE"]))
 ONGOING_BATCH_SIZE = max(1, int(os.environ["ONGOING_BATCH_SIZE"]))
+# Series that ended within the last year still get their episodes' Russian
+# names and overviews on TMDB after the fact (the whole season out at once,
+# translated later).  This many of them, whose episodes still miss a Russian
+# overview, are refreshed a day, the longest untouched first (~a week a round).
+RECENT_ENDED_BATCH_SIZE = max(0, int(os.environ.get("RECENT_ENDED_BATCH_SIZE") or 400))
 # TMDB ratings move most during the first year after release.  Refresh released
 # titles in that window on an age-dependent cadence instead of once at import:
 # 0-30 days every day, 31-90 days every week, 91-365 days every two months.
@@ -995,7 +1000,8 @@ async def upsert_tmdb_people(conn, tmdb_id: int, media_type: str, people: list) 
             CAST_UPSERT_SQL,
             [
                 (person["id"], person["name_en"], person["name_ru"], person["profile_path"])
-                for person in people
+                # titles are written in parallel and share people: rows locked in one order (by id), or deadlock
+                for person in sorted(people, key=lambda p: p["id"])
             ],
         )
         await conn.executemany(
@@ -1700,10 +1706,18 @@ async def process_single_ongoing_tv(pool: asyncpg.Pool, session: aiohttp.ClientS
                 """, status, data_ru.get("vote_average"), data_ru.get("vote_count"), tmdb_id)
 
                 db_seasons = await conn.fetch("""
-                    SELECT season_number, episode_count FROM seasons
-                    WHERE tmdb_id = $1 AND media_type = 'tv'
+                    SELECT s.season_number, s.episode_count,
+                           count(e.id) FILTER (
+                             WHERE e.overview_ru IS NULL OR btrim(e.overview_ru) = ''
+                           ) AS no_ru
+                    FROM seasons s LEFT JOIN episodes e ON e.season_id = s.id
+                    WHERE s.tmdb_id = $1 AND s.media_type = 'tv'
+                    GROUP BY s.season_number, s.episode_count
                 """, tmdb_id)
             db_season_map = {r["season_number"]: (r["episode_count"] or 0) for r in db_seasons}
+            # Seasons whose episodes still miss a Russian overview: TMDB often
+            # gets the translation after the episodes, so ask them again.
+            db_season_no_ru = {r["season_number"] for r in db_seasons if r["no_ru"]}
 
             added = 0
             seasons_to_check = [s for s in seasons if s.get("season_number") and s.get("season_number") > 0][-2:]
@@ -1714,7 +1728,12 @@ async def process_single_ongoing_tv(pool: asyncpg.Pool, session: aiohttp.ClientS
                 tmdb_ep_count = s.get("episode_count") or 0
                 
                 # Skip fetching season if DB already has this season with the same (or greater) episode count
-                if s_num in db_season_map and db_season_map[s_num] >= tmdb_ep_count and tmdb_ep_count > 0:
+                if (
+                    s_num in db_season_map
+                    and db_season_map[s_num] >= tmdb_ep_count
+                    and tmdb_ep_count > 0
+                    and s_num not in db_season_no_ru
+                ):
                     continue
 
                 s_url = f"{TMDB_API_BASE}/tv/{tmdb_id}/season/{s_num}"
@@ -1883,8 +1902,17 @@ async def refresh_ongoing_tv_shows(pool: asyncpg.Pool, session: aiohttp.ClientSe
                 FROM titles
                 WHERE id = ANY($1::integer[])
                   AND media_type = 'tv'
-                  AND status IN ('Returning Series', 'In Production', 'Ongoing')
                   AND tmdb_status = 'done'
+                  AND (
+                    status IN ('Returning Series', 'In Production', 'Ongoing')
+                    -- ended lately: TMDB edits (translations) still come
+                    OR EXISTS (
+                      SELECT 1 FROM seasons s
+                      WHERE s.tmdb_id = titles.id AND s.media_type = 'tv'
+                        AND s.season_number > 0
+                        AND s.air_date >= to_char(CURRENT_DATE - 365, 'YYYY-MM-DD')
+                    )
+                  )
             """, list(changed_ids))
 
         rotating_shows = await conn.fetch("""
@@ -1898,11 +1926,26 @@ async def refresh_ongoing_tv_shows(pool: asyncpg.Pool, session: aiohttp.ClientSe
             ORDER BY updated_at ASC NULLS FIRST, popularity DESC NULLS LAST
             LIMIT $1;
         """, ONGOING_BATCH_SIZE)
+        recent_ended = await conn.fetch("""
+            SELECT id, title_ru, original_title
+            FROM titles t
+            WHERE media_type = 'tv'
+              AND tmdb_status = 'done'
+              AND COALESCE(status, '') NOT IN ('Returning Series', 'In Production', 'Ongoing')
+              AND EXISTS (
+                SELECT 1 FROM seasons s JOIN episodes e ON e.season_id = s.id
+                WHERE s.tmdb_id = t.id AND s.media_type = 'tv' AND s.season_number > 0
+                  AND s.air_date >= to_char(CURRENT_DATE - 365, 'YYYY-MM-DD')
+                  AND (e.overview_ru IS NULL OR btrim(e.overview_ru) = '')
+              )
+            ORDER BY updated_at ASC NULLS FIRST, popularity DESC NULLS LAST
+            LIMIT $1;
+        """, RECENT_ENDED_BATCH_SIZE) if RECENT_ENDED_BATCH_SIZE else []
 
     # Changed titles are always first and are not constrained by the rotation
     # batch size.  The dict also removes overlap between both queues.
     ongoing_by_id = {
-        show["id"]: show for show in [*changed_shows, *rotating_shows]
+        show["id"]: show for show in [*changed_shows, *rotating_shows, *recent_ended]
     }
     ongoing_shows = list(ongoing_by_id.values())
 
@@ -2146,6 +2189,7 @@ async def enrich_single_new_kp_item(pool, session, item, index, total, semaphore
                         row["name_en"].strip().lower(): row["id"]
                         for row in cast_rows if row["name_en"]
                     }
+                    names_ru: dict[int, str] = {}
                     for member in staff:
                         if not isinstance(member, dict):
                             continue
@@ -2155,10 +2199,14 @@ async def enrich_single_new_kp_item(pool, session, item, index, total, semaphore
                             if isinstance(name_en, str) else None
                         )
                         if person_id and name_ru:
-                            await conn.execute(
-                                "UPDATE cast_crew SET name_ru=COALESCE(name_ru,$1) WHERE id=$2",
-                                name_ru, person_id,
-                            )
+                            names_ru.setdefault(person_id, name_ru)
+                    # titles are enriched in parallel and share people: rows locked in one order (by id), or two
+                    # titles' transactions can wait on each other (deadlock)
+                    for person_id in sorted(names_ru):
+                        await conn.execute(
+                            "UPDATE cast_crew SET name_ru=COALESCE(name_ru,$1) WHERE id=$2",
+                            names_ru[person_id], person_id,
+                        )
 
         if index % 10 == 0 or index == total:
             logger.info("    [KP %s/%s] обработан Kinopoisk ID %s", index, total, kp_id)

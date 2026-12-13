@@ -235,7 +235,7 @@ workers:
   people-enrichment:
     enabled: true
     schedule: "19:30"
-    limit: 0
+    limit: 200000
     concurrency: 4
     rps: 8
 
@@ -278,17 +278,17 @@ workers:
   kp-stills-sync:
     enabled: true
     schedule: "23:00"
-    limit: 0
+    limit: 2500
 
   kp-seasons-sync:
     enabled: true
     schedule: "04:15"
-    limit: 0
+    limit: 1500
 
   tmdb-alias-backfill:
     enabled: true
     schedule: "03:40"
-    limit: 0
+    limit: 80000
 
   anime-metadata-worker:
     enabled: true
@@ -307,21 +307,21 @@ workers:
   kp-rich-sync:
     enabled: true
     schedule: "05:30"
-    limit: 0
+    limit: 20000
     rps: 10
     actor_limit: 40
 
   episode-backfill:
     enabled: true
     schedule: "07:00"
-    limit: 0
+    limit: 500
     concurrency: 4
     rps: 8
 
   kp-collection-ids:
     enabled: true
     schedule: "04:45"
-    limit: 0
+    limit: 200
 
   kp-collections:
     enabled: true
@@ -391,6 +391,13 @@ workers:
 
   introdb-worker:
     enabled: false
+
+  # KinoGo: открытая выгрузка IntroDB (introdb.app, ODbL) в kg.introdb_segments (kinogo/introdb.py);
+  # провайдер introdb_app отвечает из неё, а не из API IntroDB.
+  introdb-dump:
+    enabled: false
+    hours: 6 # как часто смотреть, нет ли новой выгрузки (она выходит раз в день)
+    url: https://data.introdb.app/latest/ # папка выгрузки: manifest.json, segments.csv.gz, segmentless.csv.gz
 
 # Escape hatch для настроек, которых пока нет в структурных секциях.
 # Сюда можно перенести любую переменную из .env.example; значение из этого

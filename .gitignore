@@ -57,3 +57,5 @@ public-dumps/
 AGENTS.md
 Dockerfile.migrate
 docker-compose.yml
+# real addresses stay local
+nginx/limit-exempt/*.conf

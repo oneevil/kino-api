@@ -251,8 +251,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
       if (!Number.isSafeInteger(keyId) || keyId <= 0) return failure("Не указан ID ключа.");
       if (typeof data.name !== "string") return failure("Не указано название ключа.");
       const rawRps = data.rateLimit === null || data.rateLimit === undefined || data.rateLimit === "" ? 8 : Number(data.rateLimit);
-      if (!Number.isFinite(rawRps) || rawRps < 1 || rawRps > 30) {
-        return failure("Лимит запросов должен быть от 1 до 30 в секунду.", 400, "INVALID_RATE_LIMIT");
+      if (!Number.isFinite(rawRps) || (rawRps !== 0 && (rawRps < 1 || rawRps > 30))) {
+        return failure("Лимит запросов должен быть от 1 до 30 в секунду или 0 — без лимита.", 400, "INVALID_RATE_LIMIT");
       }
       await updateApiKey(keyId, data.name, Math.round(rawRps));
       invalidateKeyRateLimitCache();

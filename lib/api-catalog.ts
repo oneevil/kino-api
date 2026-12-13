@@ -1,6 +1,7 @@
 import type { ViewKind } from "./resource-views";
+import { kinogoEndpoints } from "./kinogo/api-catalog";
 
-export type ApiCategory = "Тайтлы" | "Сериалы" | "Аниме" | "Персоны" | "Каталог" | "Система";
+export type ApiCategory = "Тайтлы" | "Сериалы" | "Аниме" | "Персоны" | "Каталог" | "Система" | "KinoGo";
 export interface ApiParam { name: string; in: "path" | "query" | "header"; type: string; required?: boolean; description: string; example?: string; xRequiredWhen?: string }
 export interface ApiEndpoint { id: string; category: ApiCategory; title: string; description: string; method: "GET" | "POST"; path: string; examplePath: string; params?: ApiParam[]; body?: unknown; response: unknown; public?: boolean; view?: ViewKind }
 
@@ -341,7 +342,10 @@ for (const endpoint of endpoints) {
   endpoint.params = [...(endpoint.params ?? []), viewParam];
 }
 
-export const categories: ApiCategory[] = ["Тайтлы", "Сериалы", "Аниме", "Персоны", "Каталог", "Система"];
+// the fork's methods for KinoGo servers (lib/kinogo/api-catalog.ts)
+endpoints.push(...kinogoEndpoints);
+
+export const categories: ApiCategory[] = ["Тайтлы", "Сериалы", "Аниме", "Персоны", "Каталог", "Система", "KinoGo"];
 
 // Endpoints that resolve a response language through requestLocale().  Keep
 // this list explicit: episodes, people, search suggestions and marker

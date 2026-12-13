@@ -92,7 +92,7 @@
   "updates_url": "https://api.example.com/downloads/catalog/updates",
   "attribution": {
     "tmdb": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-    "source": "https://github.com/nikitagk22/kino-api",
+    "source": "https://github.com/oneevil/kino-api",
     "license": "AGPL-3.0-only"
   },
   "interval_days": 14,

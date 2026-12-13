@@ -39,7 +39,7 @@ docker compose version
 Вы клонируете репозиторий, копируете `docker-compose.example.yml` в `docker-compose.yml`, собираете образы локально и запускаете сервисы. Этот способ даёт полный контроль над воркерами и обновлениями.
 
 ```bash
-git clone https://github.com/nikitagk22/kino-api.git
+git clone https://github.com/oneevil/kino-api.git
 cd kino-api
 cp .env.example .env
 cp config/kino.example.yml config/kino.yml
@@ -74,7 +74,7 @@ services:
 ## Подготовка
 
 ```bash
-git clone https://github.com/nikitagk22/kino-api.git
+git clone https://github.com/oneevil/kino-api.git
 cd kino-api
 
 cp .env.example .env

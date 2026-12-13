@@ -836,3 +836,16 @@
 
 .footer-attribution{margin:12px 0 0;color:#5e6762;font:9px "JetBrains Mono","SFMono-Regular",monospace;line-height:1.6}
 .footer-attribution a,.footer-main>div>p a{color:inherit;text-decoration:underline}
+
+/* fork: on a phone upstream hides the account menu (globals.css); it stays, chips that wrap onto as many rows as they
+   need (all of them in sight: a row scrolled sideways hid most of the panel's sections) — the only way into the admin
+   panel there, its sections among them on /admin/* */
+@media (max-width: 768px) {
+  .account-sidebar nav, .account-sidebar.in-panel nav {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; padding-top: 14px;
+  }
+  .account-sidebar nav a, .account-sidebar nav button, .account-sidebar nav a.sub {
+    flex: none; min-height: 32px; padding: 0 11px; border: 1px solid var(--line); border-radius: 20px; white-space: nowrap;
+  }
+  .account-sidebar nav a.active, .account-sidebar nav a.open, .account-sidebar nav button.active { border-color: #2e453d; }
+}

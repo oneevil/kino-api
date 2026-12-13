@@ -2,20 +2,39 @@
 
 Каталог фильмов, сериалов, аниме, персон, сезонов и эпизодов с публичным JSON API, PostgreSQL и фоновым обогащением данных.
 
+Это форк [nikitagk22/kino-api](https://github.com/nikitagk22/kino-api): к каталогу добавлены раздачи с торрент-трекеров, дорожки раздач и сиды, панель администратора и методы для серверов KinoGo. Наш экземпляр — главный для форков: с него берут полный дамп и изменения каталога.
+
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
 Проект состоит из API на Next.js, схемы PostgreSQL, набора Python-воркеров для пополнения каталога, Telegram-бота для авторизации, а также механизмов публикации полного дампа и обновлений каталога два раза в день.
 
-## Публичный экземпляр
+## Главный экземпляр
 
-- API: https://kinoapi.lampac.dev
-- Полный дамп: https://kinoapi.lampac.dev/downloads/catalog/latest.sql.gz
-- Манифест: https://kinoapi.lampac.dev/downloads/catalog/manifest.json
-- Исходный код: https://github.com/nikitagk22/kino-api
+- API: https://api.kinom.net
+- Полный дамп: https://api.kinom.net/downloads/catalog/latest.sql.gz
+- Манифест дампа: https://api.kinom.net/downloads/catalog/manifest.json
+- Изменения каталога: https://api.kinom.net/downloads/catalog/updates
+- Исходный код: https://github.com/oneevil/kino-api
 
-Для собственного экземпляра используйте инструкции ниже; данные можно восстановить из публичного дампа.
+Доступ к экземпляру открыт только с разрешённых IP-адресов. Для собственного экземпляра используйте инструкции ниже: база восстанавливается из полного дампа и дальше догоняет главный экземпляр файлами изменений.
+
+Апстрим проекта: https://kinoapi.lampac.dev, исходный код https://github.com/nikitagk22/kino-api. Его дамп не содержит раздач и дорожек, а файлы изменений не подходят к базе, восстановленной из нашего дампа.
+
+## Что добавлено в форке
+
+- раздачи с трекеров (`releases`): обход rutor, megapeer, bitru, noname-club, selezen, rutracker, kinozal, lostfilm, tapochek, teamhd, pornolab, torrentby, ultradox — пакет `kinogo/`, воркер `trackers-crawl`;
+- дорожки раздач (`probes`, `probe_tracks`, `probe_refs`): серверы KinoGo присылают разбор раздач, воркер `probes-inbox` публикует их в каталог;
+- сиды раздач от серверов KinoGo;
+- методы для серверов KinoGo: `/api/v1/kinogo/rpc/<fn>` и проксирование TMDB `/api/v1/kinogo/tmdb/<path>`;
+- панель администратора `/admin`: настройки `config/kino.yml`, воркеры, провайдеры, синхронизация, трекеры, журнал изменений;
+- миграции `migrations/kg_*.sql` для таблиц форка.
+- ключ без лимита (`rate_limit` 0) и исключение своих серверов KinoGo из лимитов nginx по IP.
+
+Подробно всё это описано в [docs/kinogo.md](docs/kinogo.md). Воркеры форка запускаются через тот же `worker_gate` (`kinogo/gate.py` добавляет их к списку задач); скрипты апстрима не меняются.
+
+Свой сервер KinoGo, который ходит в API много и сразу (холодный экран — сотня запросов за секунду), упрётся не в ключ, а в защиту nginx: 30 запросов в секунду с IP. Его адрес впишите в `nginx/limit-exempt/<имя>.conf` строкой `<адрес> 1;` (пример: `nginx/limit-exempt/example.conf.example`) и перечитайте nginx: `docker compose exec nginx nginx -s reload`. Эти файлы в git не попадают.
 
 ## Возможности
 
@@ -38,6 +57,7 @@
 | [Развертывание](docs/deployment.md) | Подготовка сервера, восстановление дампа, запуск и обновление |
 | [Конфигурация](docs/configuration.md) | `config/kino.yml`, переменные окружения и профили Docker Compose |
 | [API](docs/api.md) | Авторизация, лимиты, локализация и список методов |
+| [Форк для KinoGo](docs/kinogo.md) | Раздачи и дорожки, методы для серверов KinoGo, лимиты, панель `/admin` |
 | [Данные и обновления](docs/data.md) | Дамп, манифест, инкрементальная синхронизация |
 | [Воркеры](docs/workers.md) | Назначение, расписание и запуск фоновых задач |
 | [Эксплуатация](docs/operations.md) | Проверка состояния, логи, резервные копии, обновление |
@@ -74,7 +94,7 @@ curl -s "https://api.example.com/api/v1/search/suggest?q=matrix&limit=5"
 Для установки нужен публичный дамп: в нём есть базовая схема и данные каталога. Миграции из репозитория только обновляют уже восстановленную базу и не создают схему с нуля.
 
 ```bash
-git clone https://github.com/nikitagk22/kino-api.git
+git clone https://github.com/oneevil/kino-api.git
 cd kino-api
 
 cp .env.example .env
@@ -85,8 +105,8 @@ chmod 640 config/kino.yml
 sudo chgrp "${WORKER_GID:-1000}" config/kino.yml
 # заполните config/kino.yml и .env: пароли, PUBLIC_BASE_URL, API_KEYS и ключи провайдеров
 
-curl -fLO https://kinoapi.lampac.dev/downloads/catalog/latest.sql.gz
-curl -fLO https://kinoapi.lampac.dev/downloads/catalog/manifest.json
+curl -fLO https://api.kinom.net/downloads/catalog/latest.sql.gz
+curl -fLO https://api.kinom.net/downloads/catalog/manifest.json
 
 docker compose up -d db
 gunzip -c latest.sql.gz | docker compose exec -T db sh -c \
@@ -125,13 +145,7 @@ docker build -f Dockerfile.telegram-bot -t kino-api-telegram:local .
 
 `docker-compose.example.yml` собирает сервисы из этих Dockerfile. Для `app`, `catalog-sync-*` и `maintenance`/`public-dump` заданы теги `:current`. В runtime нужны `config/kino.yml` (рекомендуется) и `.env` как fallback; оба примера — только шаблоны.
 
-Можно не собирать приложение, а скачать готовый образ:
-
-```bash
-docker pull ghcr.io/nikitagk22/kino-api:latest
-```
-
-Тег `latest` указывает на последний стабильный релиз; для воспроизводимой установки используйте точную версию. В `docker-compose.yml` замените `build` у `app` на `image: ghcr.io/nikitagk22/kino-api:latest`.
+Готовый образ апстрима (`ghcr.io/nikitagk22/kino-api`) не содержит изменений форка: панели, методов KinoGo и миграций `kg_*`. Собирайте образы из этого репозитория.
 
 Готовый образ использует нейтральный `PUBLIC_BASE_URL=https://example.com`. Укажите в `.env` адрес, по которому доступен API: `https://domain` или `http://IP:PORT` (для HTTP включите `ALLOW_INSECURE_HTTP=true`). `robots.txt`, `sitemap.xml` и основные metadata читаются в runtime, пересборка не требуется.
 
@@ -145,16 +159,34 @@ docker build --build-arg PUBLIC_BASE_URL=https://example.com -t kino-api:local .
 
 ## Данные
 
-Публичный дамп содержит схему API и данные каталога. Пользовательские аккаунты, API-ключи, сессии, кеши, метрики и данные служебных таблиц синхронизации в дамп не попадают; соответствующие таблицы остаются пустыми.
+Полный дамп содержит схему API, данные каталога, раздачи и дорожки (`releases`, `probes`, `probe_tracks`, `probe_refs`). Пользовательские аккаунты, API-ключи, сессии, кеши, метрики, данные служебных таблиц синхронизации, а также учётные записи и cookies трекеров в дамп не попадают; соответствующие таблицы остаются пустыми.
 
 | Файл | Назначение |
 | --- | --- |
 | `/downloads/catalog/latest.sql.gz` | Полный дамп для первоначальной установки или восстановления; для скриптов берите версионированный `download_url` из манифеста |
 | `/downloads/catalog/manifest.json` | Контрольная сумма, размер, версия схемы и базовые параметры синхронизации |
-| `/downloads/catalog/updates/manifest.json` | Манифест изменений каталога (два раза в день) |
+| `/downloads/catalog/updates/manifest.json` | Манифест изменений каталога (каждые 6 часов) |
 | `/downloads/catalog/updates/files/<name>` | Неизменяемые gzip-файлы изменений |
 
-Полный дамп обновляется периодически, изменения каталога публикуются два раза в день. Публичное зеркало обновлений не требует API-ключа: укажите `https://kinoapi.lampac.dev/downloads/catalog/updates` в `CATALOG_SYNC_SOURCE_URL`, а `CATALOG_SYNC_SOURCE_KEY` оставьте пустым. Это тот же `updates_url`, что и в манифесте дампа. Формат и порядок применения описаны в [docs/data.md](docs/data.md).
+Полный дамп собирается раз в 14 дней, изменения каталога публикуются каждые 6 часов (00:00, 06:00, 12:00, 18:00 по Europe/Istanbul) и хранятся 30 дней. В изменения входят те же таблицы, что и в дамп, включая раздачи и дорожки.
+
+Чтобы форк догонял главный экземпляр, после восстановления дампа включите импорт в `config/kino.yml`:
+
+```yaml
+sources:
+  catalog_sync:
+    enabled: true
+    role: import
+    import_enabled: true
+    source_url: https://api.kinom.net/downloads/catalog/updates
+    source_key: ""
+    tables: "titles,seasons,episodes,cast_crew,movie_cast,title_kp_rich,item_title_aliases,title_tmdb_links,kp_collections,kp_external_ids,kp_season_cards,kp_persons,aniskip_segments,skip_timestamps,skip_timestamp_cuts,skip_timestamp_providers,anime_mappings,anime_fillers,xem_series,xem_episode_mappings,imdb_id_aliases,releases,probes,probe_tracks,probe_refs"
+    base_source_id: <catalog_sync.source_id из manifest.json>
+    base_seq: <catalog_sync.base_seq из manifest.json>
+    base_date: <catalog_sync.base_date из manifest.json>
+```
+
+и `workers.catalog-sync-import.enabled: true`. Воркеры пополнения каталога и обход трекеров на форке держите выключенными: импорт перезаписывает строки целиком, и записи форка в те же таблицы конфликтуют с ним. Серверы KinoGo, подключённые к форку, должны отправлять сиды и дорожки на главный экземпляр — иначе они не попадут в каталог. Ключ не нужен; формат и порядок применения описаны в [docs/data.md](docs/data.md).
 
 ## Архитектура
 
@@ -229,8 +261,8 @@ This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Лицензия
 
-Copyright (C) 2026 nikitagk22.
+Copyright (C) 2026 nikitagk22; изменения форка — Copyright (C) 2026 oneevil.
 
 Проект распространяется под [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only).
 
-Исходный код: https://github.com/nikitagk22/kino-api
+Исходный код: https://github.com/oneevil/kino-api (апстрим: https://github.com/nikitagk22/kino-api)

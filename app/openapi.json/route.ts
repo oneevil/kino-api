@@ -143,10 +143,10 @@ export function GET() {
     info: {
       title: "Kino API",
       version: "1.0.0",
-      license: { name: "AGPL-3.0-only", url: "https://github.com/nikitagk22/kino-api/blob/main/LICENSE" },
+      license: { name: "AGPL-3.0-only", url: "https://github.com/oneevil/kino-api/blob/main/LICENSE" },
       description: "API каталога фильмов, сериалов, персон и таймингов.\n\nЛокализация: `Accept-Language` (`ru`/`en`, регион, q-веса) или `lang` выбирает язык карточки. Без заголовка возвращается двуязычный ответ. С заголовком возвращается одна языковая ветка и объект `language` с фактическим языком полей и признаком `fallback` для `title`/`description`/`tagline`; пустые `tagline`, `trailers` и `description.short` не включаются. Жанры и страны локализуются для `en`; страны нормализуются по ISO 3166-1 для `ru`. Поля `release.yearKinopoisk` и `release.dateKinopoisk` содержат данные Кинопоиска, если они известны.\n\nДля поддерживаемых эндпоинтов доступен `view=compact`: компактная проекция с ключевыми полями. По умолчанию или при `view=full` возвращается полный ответ. В компактном ответе добавляется `meta.view: \"compact\"`; `view=compact` не сочетается с `include`. В тайтлах остаются id, название, год/дата, жанры, страны, основной рейтинг и базовые постеры; в сезонах и эпизодах убираются описания и scene_names; в таймингах — providerData и variants; в подборках — description. У эндпоинтов без поддержки параметр `view` игнорируется.",
     },
-    externalDocs: { description: "Source code", url: "https://github.com/nikitagk22/kino-api" },
+    externalDocs: { description: "Source code", url: "https://github.com/oneevil/kino-api" },
     servers: [{ url: process.env.PUBLIC_BASE_URL! }],
     tags: [
       { name: "Тайтлы", description: "Поиск, фильтрация, карточки фильмов и сериалов, рекомендации и связанные данные." },

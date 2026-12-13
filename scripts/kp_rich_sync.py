@@ -65,6 +65,7 @@ DB_NAME = os.environ["DB_NAME"]
 KP_API_BASE = os.environ["KP_API_BASE"].rstrip("/")
 KP_API_KEY = (os.environ["KP_API_KEY"] or "").strip()
 KP_RPS = max(0.5, float(os.environ["KP_RICH_RPS"]))
+KP_CONCURRENCY = max(1, int(os.environ.get("KP_RICH_CONCURRENCY") or 1))
 KP_DAILY_LIMIT = max(1, int(os.environ["KP_RICH_DAILY_LIMIT"]))
 DEFAULT_LIMIT = max(1, int(os.environ["KP_RICH_LIMIT"]))
 MAX_RUNTIME_MINUTES = max(0, int(os.environ["KP_RICH_MAX_RUNTIME_MINUTES"]))
@@ -981,17 +982,11 @@ async def run(
     started = time.monotonic()
     max_seconds = args.max_runtime_minutes * 60 if args.max_runtime_minutes else 0
 
-    for row in rows:
-        if max_seconds and time.monotonic() - started >= max_seconds:
-            print("max runtime reached; stopping", flush=True)
-            break
-        if args.max_requests and counts["requests"] >= args.max_requests:
-            print("max requests reached; stopping", flush=True)
-            break
+    async def one(row: Any) -> None:
         current = dict(row)
         due = due_families(current, only=only, force=args.force)
         if not due:
-            continue
+            return
         counts["checked"] += 1
         kp_id = int(current["kp_id"])
         checked_at = datetime.now(timezone.utc)
@@ -1086,8 +1081,7 @@ async def run(
                     checked["staff"] = checked_at
                     counts["staff"] += 1
         except RichBudgetExhausted:
-            print("kp_rich: budget exhausted; stopping", flush=True)
-            break
+            raise
 
         if args.dry_run:
             print(
@@ -1095,7 +1089,7 @@ async def run(
                 f"due={','.join(due)}",
                 flush=True,
             )
-            continue
+            return
 
         try:
             if values.get("box_office"):
@@ -1150,6 +1144,32 @@ async def run(
             counts["errors"] += 1
             print(f"{current['id']}/{current['media_type']}: {error!r}", flush=True)
 
+
+    # KinoGo fork: titles taken by `concurrency` workers at once (each writes only its own rows: no lock waits
+    # between them); the requests stay under the one shared limiter (rps) and the daily budget
+    pending = iter(rows)
+    stop = {"why": ""}
+
+    async def worker() -> None:
+        for row in pending:  # one shared iterator: each title goes to one worker
+            if stop["why"]:
+                return
+            if max_seconds and time.monotonic() - started >= max_seconds:
+                stop["why"] = "max runtime reached; stopping"
+                return
+            if args.max_requests and counts["requests"] >= args.max_requests:
+                stop["why"] = "max requests reached; stopping"
+                return
+            try:
+                await one(row)
+            except RichBudgetExhausted:
+                stop["why"] = "kp_rich: budget exhausted; stopping"
+                return
+
+    await asyncio.gather(*(worker() for _ in range(max(1, int(args.concurrency)))))
+    if stop["why"]:
+        print(stop["why"], flush=True)
+
     print(
         "result: " + " ".join(f"{key}={value}" for key, value in counts.items()),
         flush=True,
@@ -1163,7 +1183,7 @@ async def run_cycle(args: argparse.Namespace) -> int:
         return 1
     pool = await asyncpg.create_pool(
         host=DB_HOST, port=DB_PORT, user=DB_USER, password=DB_PASSWORD,
-        database=DB_NAME, min_size=1, max_size=3,
+        database=DB_NAME, min_size=1, max_size=max(3, int(args.concurrency) + 2),
         server_settings={"application_name": "kp-rich-sync"},
     )
     lock_connection = await acquire_provider_lock(pool, KP_LOCK_NAME)
@@ -1210,6 +1230,7 @@ def main() -> int:
     parser.add_argument("--ids", default="", help="comma-separated TMDB ids")
     parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT)
     parser.add_argument("--rps", type=float, default=KP_RPS)
+    parser.add_argument("--concurrency", type=int, default=KP_CONCURRENCY, help="titles fetched at once")
     parser.add_argument("--only", default="", help="comma-separated families: details,facts,...")
     parser.add_argument("--force", action="store_true", help="ignore checked_at timestamps")
     parser.add_argument("--dry-run", action="store_true")

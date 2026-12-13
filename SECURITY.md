@@ -4,7 +4,7 @@ Please do not report security vulnerabilities in public issues.
 
 Use GitHub private vulnerability reporting:
 
-https://github.com/nikitagk22/kino-api/security/advisories/new
+https://github.com/oneevil/kino-api/security/advisories/new
 
 Include the affected version or image digest, reproduction steps and any relevant logs with secrets removed.
 

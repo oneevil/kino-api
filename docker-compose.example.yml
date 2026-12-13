@@ -292,6 +292,8 @@ services:
       - "${APP_BIND_ADDRESS}:${NGINX_HTTP_PORT}:80"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      # trusted addresses out of the per-IP limits (nginx/limit-exempt/*.conf; none: all limited)
+      - ./nginx/limit-exempt:/etc/nginx/limit-exempt:ro
       - ./public-dumps:/srv/public-dumps:ro
       - ./catalog-sync-exports:/srv/catalog-sync:ro
       - nginx_cache:/var/cache/nginx
@@ -372,6 +374,7 @@ services:
       APBUGALL_LOOKUP_DAYS: ${APBUGALL_LOOKUP_DAYS}
       APBUGALL_LOOKUP_BATCH_SIZE: ${APBUGALL_LOOKUP_BATCH_SIZE}
       ONGOING_BATCH_SIZE: ${ONGOING_BATCH_SIZE}
+      RECENT_ENDED_BATCH_SIZE: ${RECENT_ENDED_BATCH_SIZE:-400}
       RATING_REFRESH_WINDOW_DAYS: ${RATING_REFRESH_WINDOW_DAYS}
       RATING_REFRESH_BATCH_SIZE: ${RATING_REFRESH_BATCH_SIZE}
       RATING_REFRESH_CONCURRENCY: ${RATING_REFRESH_CONCURRENCY}
@@ -453,6 +456,7 @@ services:
       METADATA_WORKER_VERSION: ${METADATA_WORKER_VERSION}
       METADATA_WORKER_REFRESH_DAYS: ${METADATA_WORKER_REFRESH_DAYS}
       METADATA_WORKER_NOT_FOUND_DAYS: ${METADATA_WORKER_NOT_FOUND_DAYS}
+      METADATA_WORKER_NO_RU_DAYS: ${METADATA_WORKER_NO_RU_DAYS:-7}
       METADATA_WORKER_OLD_YEARS: ${METADATA_WORKER_OLD_YEARS}
       METADATA_WORKER_PRIORITY_POPULARITY: ${METADATA_WORKER_PRIORITY_POPULARITY}
       METADATA_WORKER_CAST_LIMIT: ${METADATA_WORKER_CAST_LIMIT}
@@ -696,6 +700,12 @@ services:
       KP_ORPHAN_TIMEZONE: ${KP_ORPHAN_TIMEZONE}
       KP_ORPHAN_LIMIT: ${KP_ORPHAN_LIMIT}
       KP_ORPHAN_REPORT: ${KP_ORPHAN_REPORT}
+      KP_ORPHAN_TMDB_LIMIT: ${KP_ORPHAN_TMDB_LIMIT:-6000}
+      KP_ORPHAN_TMDB_RPS: ${KP_ORPHAN_TMDB_RPS:-10}
+      KP_ORPHAN_TMDB_RECHECK_DAYS: ${KP_ORPHAN_TMDB_RECHECK_DAYS:-14}
+      TMDB_API_KEY: ${TMDB_API_KEY}
+      TMDB_API_BASE: ${TMDB_API_BASE}
+      TMDB_PROXY: ${TMDB_PROXY}
     entrypoint: ["python", "scripts/worker_gate.py", "kp-orphan-merge"]
     volumes:
       - ./config:/app/config:ro

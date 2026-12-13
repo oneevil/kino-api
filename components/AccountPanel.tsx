@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   Check,
@@ -9,9 +8,6 @@ import {
   Lightning,
   PencilSimple,
   Prohibit,
-  ShieldCheck,
-  SignOut,
-  Sliders,
   SpinnerGap,
   TelegramLogo,
   Trash,
@@ -19,6 +15,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { copyText } from "@/lib/copy-text";
+import { AccountSidebar, type AccountTab } from "@/components/AccountSidebar";
 
 export interface ApiKeyInfo {
   id: number;
@@ -51,16 +48,17 @@ export function AccountPanel({
   initialKeys,
   initialAdminKeys = [],
   defaultRps = 8,
+  initialTab = "key",
 }: {
   user: UserInfo;
   initialKeys: ApiKeyInfo[];
   initialAdminKeys?: ApiKeyInfo[];
   defaultRps?: number;
+  initialTab?: AccountTab;
 }) {
-  const router = useRouter();
   const rpsPresets = Array.from(new Set([defaultRps, ...RPS_PRESETS])).filter((value) => value <= MAX_ADMIN_RPS).sort((a, b) => a - b);
 
-  const [tab, setTab] = useState<"key" | "admin">("key");
+  const [tab, setTab] = useState<AccountTab>(initialTab === "admin" && user.is_admin ? "admin" : "key");
   const [keys, setKeys] = useState(initialKeys);
   const [adminKeys, setAdminKeys] = useState(initialAdminKeys);
   const [adminFilter, setAdminFilter] = useState<"my" | "all">("my");
@@ -84,9 +82,6 @@ export function AccountPanel({
   const [editRps, setEditRps] = useState<string>("");
   const [savingKeyId, setSavingKeyId] = useState<number | null>(null);
 
-  const displayName =
-    [user.telegram_first_name, user.telegram_last_name].filter(Boolean).join(" ") ||
-    user.username;
   const telegramLabel = user.telegram_username
     ? `@${user.telegram_username}`
     : `Telegram ID ${user.telegram_id}`;
@@ -166,8 +161,8 @@ export function AccountPanel({
 
   async function handleSaveEdit(keyId: number) {
     const parsed = Number(editRps);
-    if (!Number.isFinite(parsed) || parsed < 1 || parsed > MAX_ADMIN_RPS) {
-      window.alert(`Лимит должен быть от 1 до ${MAX_ADMIN_RPS} запросов в секунду.`);
+    if (!Number.isFinite(parsed) || (parsed !== 0 && (parsed < 1 || parsed > MAX_ADMIN_RPS))) {
+      window.alert(`Лимит должен быть от 1 до ${MAX_ADMIN_RPS} запросов в секунду или 0 — без лимита.`);
       return;
     }
     setSavingKeyId(keyId);
@@ -233,49 +228,19 @@ export function AccountPanel({
     }
   }
 
-  async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/");
-    router.refresh();
-  }
-
   const myAdminKeys = adminKeys.filter((k) => k.user_id === user.id);
   const displayedAdminKeys = adminFilter === "my" ? myAdminKeys : adminKeys;
 
   return (
     <div className="account-layout">
-      <aside className="account-sidebar">
-        <div className="account-avatar">{displayName.slice(0, 2).toUpperCase()}</div>
-        <strong>{displayName}</strong>
-        <span>{telegramLabel}</span>
-        {user.is_admin && (
-          <span className="admin-badge">
-            <ShieldCheck size={12} weight="fill" /> Администратор
-          </span>
-        )}
-        <nav>
-          <button
-            className={tab === "key" ? "active" : ""}
-            onClick={() => setTab("key")}
-          >
-            <Key size={17} /> API-ключ
-          </button>
-          {user.is_admin && (
-            <button
-              className={tab === "admin" ? "active" : ""}
-              onClick={() => {
-                setTab("admin");
-                refreshAdminKeys();
-              }}
-            >
-              <Sliders size={17} /> Управление ключами
-            </button>
-          )}
-        </nav>
-        <button onClick={logout}>
-          <SignOut size={17} /> Выйти
-        </button>
-      </aside>
+      <AccountSidebar
+        user={user}
+        active={tab}
+        onTab={(next) => {
+          setTab(next);
+          if (next === "admin") refreshAdminKeys();
+        }}
+      />
 
       <div className="account-content">
         {tab === "key" ? (
@@ -611,10 +576,10 @@ export function AccountPanel({
                                 />
                               </label>
                               <label className="admin-inline-field">
-                                <span>Лимит на IP (RPS)</span>
+                                <span>Лимит на IP (RPS, 0 — без лимита)</span>
                                 <input
                                   type="number"
-                                  min={1}
+                                  min={0}
                                   max={MAX_ADMIN_RPS}
                                   placeholder={String(defaultRps)}
                                   value={editRps}
@@ -650,7 +615,7 @@ export function AccountPanel({
                                 title="Лимит этого ключа применяется к каждому IP клиента"
                               >
                                 <Lightning size={14} weight="fill" />
-                                <span>Лимит на IP: <strong>{k.rate_limit ?? defaultRps} req/s</strong></span>
+                                <span>Лимит на IP: <strong>{k.rate_limit === 0 ? "без лимита" : `${k.rate_limit ?? defaultRps} req/s`}</strong></span>
                               </span>
 
                               {!isRevoked ? (

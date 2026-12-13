@@ -187,9 +187,12 @@ export async function allAdminApiKeys(): Promise<ApiKeyInfo[]> {
 }
 
 export async function updateApiKey(keyId: number, name: string, rateLimit: number) {
-  const normalizedLimit = Number.isFinite(rateLimit)
-    ? Math.min(30, Math.max(1, Math.round(rateLimit)))
-    : 8;
+  // 0: no limit
+  const normalizedLimit = rateLimit === 0
+    ? 0
+    : Number.isFinite(rateLimit)
+      ? Math.min(30, Math.max(1, Math.round(rateLimit)))
+      : 8;
   await query(
     "UPDATE user_api_keys SET name = $1, rate_limit = $2 WHERE id = $3",
     [name.trim().slice(0, 60) || "Без названия", normalizedLimit, keyId],

@@ -1,0 +1,7 @@
+# Addresses nginx does not rate-limit per IP: your own KinoGo servers, whose API keys are unlimited in the app.
+# Copy to a file ending in .conf here (e.g. kinogo.conf) and reload nginx. One entry a line: "<address> 1;"
+# or a regex for a range: "~^10\.0\.0\. 1;". The address is the one nginx sees for the client (behind a
+# proxy: the real IP the proxy passes on).
+#
+# 192.168.1.20 1;        # KinoGo at home
+# ~^10\.0\.0\.  1;       # a private network

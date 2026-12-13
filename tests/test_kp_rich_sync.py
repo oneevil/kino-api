@@ -358,3 +358,57 @@ class SchedulingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConcurrencyTests(unittest.TestCase):
+    """KinoGo fork: titles taken by several workers at once, each once, under the same stops."""
+
+    def _run(self, concurrency: int, rows: int, max_requests: int = 0):
+        import argparse
+        import asyncio
+        from unittest import mock
+
+        seen: list = []
+        executed: list = []
+
+        class Pool:
+            async def fetch(self, *args):
+                return [{"id": i, "media_type": "movie", "kp_id": 1000 + i} for i in range(rows)]
+
+            async def execute(self, sql, *args):
+                executed.append(args[0])
+
+        async def fetch_json(session, pool, path, key):
+            seen.append(path)
+            await asyncio.sleep(0)
+            return 404, None
+
+        async def invalidate(*args, **kwargs):
+            return None
+
+        args = argparse.Namespace(
+            only="facts", ids=[], limit=rows, force=False, dry_run=False, rps=10000.0,
+            max_runtime_minutes=0, max_requests=max_requests, concurrency=concurrency,
+        )
+        with mock.patch.object(rich, "fetch_json", fetch_json), \
+                mock.patch.object(rich, "invalidate_title_caches", invalidate), \
+                mock.patch.object(rich, "due_families", lambda current, only=None, force=False: ["facts"]):
+            counts = asyncio.run(rich.run(args, Pool(), None, "key"))
+        return counts, seen, executed
+
+    def test_each_title_once(self):
+        counts, seen, executed = self._run(concurrency=4, rows=10)
+        self.assertEqual(counts["checked"], 10)
+        self.assertEqual(counts["updated"], 10)
+        self.assertEqual(sorted(seen), sorted(f"api/v2.2/films/{1000 + i}/facts" for i in range(10)))
+        self.assertEqual(sorted(executed), list(range(10)))
+
+    def test_one_worker_as_before(self):
+        counts, seen, _ = self._run(concurrency=1, rows=5)
+        self.assertEqual(seen, [f"api/v2.2/films/{1000 + i}/facts" for i in range(5)])
+        self.assertEqual(counts["updated"], 5)
+
+    def test_max_requests_stops_all_workers(self):
+        counts, seen, _ = self._run(concurrency=3, rows=20, max_requests=6)
+        self.assertLessEqual(counts["requests"], 6 + 3)
+        self.assertLess(counts["checked"], 20)

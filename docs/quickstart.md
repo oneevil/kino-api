@@ -75,7 +75,7 @@ curl -s -X POST "$API_BASE/api/v1/titles/batch" \
 ### 1. Подготовьте файлы
 
 ```bash
-git clone https://github.com/nikitagk22/kino-api.git
+git clone https://github.com/oneevil/kino-api.git
 cd kino-api
 
 cp config/kino.example.yml config/kino.yml

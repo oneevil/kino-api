@@ -25,6 +25,13 @@ class TmdbLinksTests(unittest.TestCase):
         self.assertIn('"similar", "recommendations"', source)
         self.assertIn("INSERT INTO title_tmdb_links", source)
 
+    def test_metadata_worker_rechecks_fresh_titles_without_russian_title(self) -> None:
+        source = " ".join((ROOT / "scripts" / "metadata_worker.py").read_text(encoding="utf-8").split())
+        self.assertIn("i.metadata_checked_at <= NOW() - ($7::int * INTERVAL '1 day')", source)
+        self.assertIn("i.release_date >= to_char(CURRENT_DATE - 365, 'YYYY-MM-DD')", source)
+        self.assertIn("PRIORITY_POPULARITY, NO_RU_DAYS, )", source)
+        self.assertIn("OR i.overview_ru IS NULL OR btrim(i.overview_ru) = ''", source)
+
     def test_metadata_worker_requests_localized_videos(self) -> None:
         worker = (ROOT / "scripts" / "metadata_worker.py").read_text(encoding="utf-8")
         self.assertIn('"include_video_language": "ru,en,null"', worker)
