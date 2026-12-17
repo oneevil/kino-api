@@ -9,6 +9,10 @@ challenges and site gates the crawl meets. Two calls, JSON in and out:
              the box ticked until the site sets the cookie it lets browsers in with; only that cookie is given.
   GET  /health                                               {"status": "ok"}
 
+Only http(s) addresses on public hosts are opened (a name is resolved first: no loopback, private, link-local
+or the like — the solver must not be a way into the containers next to it); SOLVER_ALLOWED_HOSTS (a comma list of
+domains, a domain also covering its subdomains) narrows it to the trackers' sites.
+
 A browser is started for each call and closed after it (calls are rare: a few an hour); one call at a time.
 """
 
@@ -16,10 +20,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import logging
 import os
+import socket
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 from aiohttp import web
 from invisible_playwright.async_api import InvisiblePlaywright
@@ -38,6 +45,54 @@ POLL = 0.5
 
 one_at_a_time = asyncio.Lock()
 
+ALLOWED_HOSTS = tuple(
+    h.strip().lower().strip(".") for h in os.environ.get("SOLVER_ALLOWED_HOSTS", "").split(",") if h.strip()
+)
+
+
+def host_allowed(host: str, allowed: tuple[str, ...] = ALLOWED_HOSTS) -> bool:
+    """host is one of allowed or under one of them; any host when allowed is empty"""
+    host = host.lower().strip(".")
+    return not allowed or any(host == a or host.endswith("." + a) for a in allowed)
+
+
+def public_ip(ip: str) -> bool:
+    addr = ipaddress.ip_address(ip)
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return addr.is_global and not addr.is_multicast
+
+
+async def refused(url: str) -> str | None:
+    """why url may not be opened, None when it may"""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "a bad url"
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return "only http(s) urls are opened"
+    if parts.username or parts.password:
+        return "no credentials in the url"
+    host = parts.hostname
+    if not host_allowed(host):
+        return f"{host} is not among SOLVER_ALLOWED_HOSTS"
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, parts.port or 443, type=socket.SOCK_STREAM)
+    except OSError:
+        return f"{host} does not resolve"
+    if not infos or not all(public_ip(info[4][0]) for info in infos):
+        return f"{host} is not a public address"
+    return None
+
+
+async def guard(route: Any) -> None:
+    """every navigation (a redirect, a link the page follows) is checked as the first address is"""
+    request = route.request
+    if request.is_navigation_request() and await refused(request.url):
+        await route.abort("blockedbyclient")
+        return
+    await route.continue_()
+
 
 class Browser:
     """invisible-playwright's Firefox for one call: a page in a fresh context."""
@@ -54,6 +109,7 @@ class Browser:
     async def __aenter__(self) -> tuple[Any, Any]:
         browser = await self.cm.__aenter__()
         ctx = await browser.new_context()
+        await ctx.route("**/*", guard)
         return ctx, await ctx.new_page()
 
     async def __aexit__(self, *exc: Any) -> None:
@@ -122,6 +178,8 @@ async def v1(request: web.Request) -> web.Response:
     if body.get("cmd") != "request.get" or not body.get("url"):
         return error("only request.get with a url is supported", 400)
     url, deadline = str(body["url"]), deadline_of(body)
+    if why := await refused(url):
+        return error(f"v1: {why}", 403)
     start, clicks = time.monotonic(), 0
     async with one_at_a_time, Browser() as (ctx, page):
         try:
@@ -172,6 +230,8 @@ async def gate(request: web.Request) -> web.Response:
     url, name = str(body.get("url") or ""), str(body.get("cookie") or "")
     if not url or not name:
         return error("gate wants a url and a cookie name", 400)
+    if why := await refused(url):
+        return error(f"gate: {why}", 403)
     deadline = deadline_of(body)
     start, clicks = time.monotonic(), 0
     async with one_at_a_time, Browser() as (ctx, page):

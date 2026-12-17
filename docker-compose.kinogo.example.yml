@@ -90,6 +90,8 @@ services:
     environment:
       LOG_LEVEL: info
       TZ: ${TZ:-Europe/Moscow}
+      # only these sites (and their subdomains) are opened; empty: any public host
+      SOLVER_ALLOWED_HOSTS: ${SOLVER_ALLOWED_HOSTS:-}
     security_opt:
       - no-new-privileges:true
     logging:
