@@ -209,11 +209,11 @@ python3 scripts/kino_config.py --check
 | `TELEGRAM_BOT_USERNAME` | `your_bot_username` | Имя бота без `@` |
 | `TELEGRAM_BOT_TOKEN` | — | Токен бота |
 | `ADMIN_TELEGRAM_IDS` | — | Telegram ID администраторов через запятую |
-| `ADMIN_USERNAMES` | — | Имена администраторов через запятую |
+| `ADMIN_USERNAMES` | — | Не действует: администраторы задаются только по Telegram ID |
 
 Мастер-ключи дают полный доступ к обычным методам API и административным маршрутам. Пользовательские ключи выпускаются в личном кабинете и хранятся в базе в виде хеша.
 
-`ADMIN_TELEGRAM_IDS` и `ADMIN_USERNAMES` — единственный источник веб-админки (`/account`, `/admin/ips`).
+`ADMIN_TELEGRAM_IDS` — единственный источник веб-админки (`/account`, `/admin/ips`).
 
 `TELEGRAM_BOT_TOKEN` и `TELEGRAM_BOT_USERNAME` читаются в runtime. После изменения `.env` пересоздайте `telegram-bot` (и `app`, если менялся username или списки админов): `docker restart` не применяет новый `env_file`. Пересборка образа не требуется.
 

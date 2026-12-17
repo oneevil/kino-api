@@ -240,10 +240,10 @@ docker compose --profile public-dump up -d
 docker compose --profile telegram up -d telegram-bot
 ```
 
-4. Укажите администраторов через `ADMIN_TELEGRAM_IDS` или `ADMIN_USERNAMES`.
+4. Укажите администраторов через `ADMIN_TELEGRAM_IDS` (числовые Telegram ID; имена прав не дают).
 5. Проверьте вход на `/auth/login`.
 
-`TELEGRAM_BOT_TOKEN` обязателен для бота. `TELEGRAM_BOT_USERNAME` указывается без `@` и нужен приложению для кнопки входа. Списки администраторов необязательны, но без них не будет доступа к `/account` и `/admin/ips`.
+`TELEGRAM_BOT_TOKEN` обязателен для бота. `TELEGRAM_BOT_USERNAME` указывается без `@` и нужен приложению для кнопки входа. Список администраторов необязателен, но без них не будет доступа к `/account` и `/admin/ips`.
 
 После изменения `.env` пересоздайте контейнеры — `docker restart` не подхватывает `env_file`:
 
@@ -251,7 +251,7 @@ docker compose --profile telegram up -d telegram-bot
 # если менялся только токен бота
 docker compose --profile telegram up -d --force-recreate --no-deps telegram-bot
 
-# если менялись TELEGRAM_BOT_USERNAME, ADMIN_TELEGRAM_IDS или ADMIN_USERNAMES
+# если менялись TELEGRAM_BOT_USERNAME или ADMIN_TELEGRAM_IDS
 docker compose up -d --force-recreate --no-deps --scale app=2 app
 ```
 
@@ -261,7 +261,7 @@ docker compose up -d --force-recreate --no-deps --scale app=2 app
 
 ### Админ-панель
 
-Администратор определяется только списками `ADMIN_TELEGRAM_IDS` и `ADMIN_USERNAMES` из `config/kino.yml` или `.env`; встроенного hardcoded-админа нет. После входа через Telegram администратору доступны:
+Администратор определяется только списком `ADMIN_TELEGRAM_IDS` из `config/kino.yml` или `.env`; встроенного hardcoded-админа нет. После входа через Telegram администратору доступны:
 
 - `/account` — управление API-ключами, включая ключи других пользователей;
 - `/admin/ips` — просмотр и разблокировка IP.

@@ -19,17 +19,24 @@ export interface AccountUser {
 }
 
 /**
- * Admin rights come only from ADMIN_TELEGRAM_IDS / ADMIN_USERNAMES.
+ * Admin rights come only from ADMIN_TELEGRAM_IDS: the numeric Telegram id is the one thing a person cannot pick.
+ * Names are not trusted: a Telegram account without @username gets its display name as `username`, so anybody
+ * could call themselves like an admin, and a released @username can be taken by someone else.
+ * ADMIN_USERNAMES is still read from the config but ignored (one warning in the log).
  * There is no database flag for authorization.
  */
 export function isAdminUser(user: { id?: number; username?: string | null; telegram_id?: string; telegram_username?: string | null } | null | undefined): boolean {
   if (!user) return false;
+  warnIgnoredAdminUsernames();
   const adminTelegramIds = (process.env.ADMIN_TELEGRAM_IDS ?? "").split(",").map(s => s.trim()).filter(Boolean);
-  if (user.telegram_id && adminTelegramIds.includes(String(user.telegram_id))) return true;
-  const adminUsernames = (process.env.ADMIN_USERNAMES ?? "").split(",").map(s => s.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
-  if (user.telegram_username && adminUsernames.includes(user.telegram_username.toLowerCase().replace(/^@/, ""))) return true;
-  if (user.username && adminUsernames.includes(user.username.toLowerCase().replace(/^@/, ""))) return true;
-  return false;
+  return Boolean(user.telegram_id && adminTelegramIds.includes(String(user.telegram_id)));
+}
+
+let warnedAdminUsernames = false;
+function warnIgnoredAdminUsernames() {
+  if (warnedAdminUsernames || !(process.env.ADMIN_USERNAMES ?? "").trim()) return;
+  warnedAdminUsernames = true;
+  console.warn("[auth] ADMIN_USERNAMES is ignored: admins are set only by ADMIN_TELEGRAM_IDS (numeric Telegram ids).");
 }
 
 export function hashToken(token: string) {

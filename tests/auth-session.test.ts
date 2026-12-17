@@ -44,9 +44,11 @@ describe("Telegram account session", () => {
     process.env.ADMIN_USERNAMES = "special_admin, other_boss";
     expect(isAdminUser({ telegram_id: "111" })).toBe(true);
     expect(isAdminUser({ telegram_id: "222" })).toBe(true);
-    expect(isAdminUser({ telegram_username: "@special_admin" })).toBe(true);
-    expect(isAdminUser({ username: "OTHER_BOSS" })).toBe(true);
     expect(isAdminUser({ telegram_id: "333", telegram_username: "stranger" })).toBe(false);
+    // names never make an admin: a display name or a released @username can be anyone's
+    expect(isAdminUser({ telegram_username: "@special_admin" })).toBe(false);
+    expect(isAdminUser({ telegram_id: "444", username: "special_admin" })).toBe(false);
+    expect(isAdminUser({ telegram_id: "555", username: "OTHER_BOSS", telegram_username: null })).toBe(false);
     delete process.env.ADMIN_TELEGRAM_IDS;
     delete process.env.ADMIN_USERNAMES;
   });

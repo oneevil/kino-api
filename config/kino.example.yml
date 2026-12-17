@@ -52,6 +52,7 @@ telegram:
   bot_token: "${TELEGRAM_BOT_TOKEN:-}"
   api_base: https://api.telegram.org
   admin_telegram_ids: "${ADMIN_TELEGRAM_IDS:-}"
+  # не действует: администраторы только по admin_telegram_ids
   admin_usernames: "${ADMIN_USERNAMES:-}"
 
 database:

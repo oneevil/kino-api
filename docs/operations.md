@@ -68,7 +68,7 @@ curl -s "$API_BASE/api/admin/ips" \
   -H "Authorization: Bearer $MASTER_KEY"
 ```
 
-`/api/admin/provider-usage` требует мастер-ключ. `/api/admin/ips` доступен по мастер-ключу или административной сессии. Веб-панель: `/account` (ключи) и `/admin/ips` (IP); доступ дают только `ADMIN_TELEGRAM_IDS`/`ADMIN_USERNAMES`.
+`/api/admin/provider-usage` требует мастер-ключ. `/api/admin/ips` доступен по мастер-ключу или административной сессии. Веб-панель: `/account` (ключи) и `/admin/ips` (IP); доступ дают только `ADMIN_TELEGRAM_IDS`.
 
 ## Состояние базы
 
