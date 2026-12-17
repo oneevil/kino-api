@@ -1659,6 +1659,24 @@ def fetch_delay(last_finished: float | None, interval: float, now: float) -> flo
     return max(0.0, interval - (now - last_finished))
 
 
+FETCH_MAX_BYTES = 64 * 1024 * 1024
+
+
+async def read_capped(response: Any, limit: int) -> bytes:
+    """The body read chunk by chunk, stopped as soon as it passes limit (not held whole first)."""
+    declared = response.content_length
+    if declared is not None and declared > limit:
+        raise RuntimeError("source response exceeds the 64 MB safety limit")
+    parts: list[bytes] = []
+    size = 0
+    async for chunk in response.content.iter_chunked(1 << 16):
+        size += len(chunk)
+        if size > limit:
+            raise RuntimeError("source response exceeds the 64 MB safety limit")
+        parts.append(chunk)
+    return b"".join(parts)
+
+
 async def fetch_bytes(
     session: aiohttp.ClientSession,
     url: str,
@@ -1698,10 +1716,7 @@ async def fetch_bytes(
                 )
             else:
                 response.raise_for_status()
-                raw = await response.read()
-                if len(raw) > 64 * 1024 * 1024:
-                    raise RuntimeError("source response exceeds the 64 MB safety limit")
-                return raw
+                return await read_capped(response, FETCH_MAX_BYTES)
         if retry_delay is not None:
             LOG.warning(
                 "source rate limited; retrying in %.1fs (attempt %s/%s)",

@@ -371,6 +371,21 @@ class _FakeResponse:
     async def read(self):
         return self._body
 
+    @property
+    def content_length(self):
+        return None
+
+    @property
+    def content(self):
+        body = self._body
+
+        class _Content:
+            async def iter_chunked(self, size):
+                for i in range(0, len(body), size):
+                    yield body[i:i + size]
+
+        return _Content()
+
     def raise_for_status(self):
         return None
 
@@ -413,6 +428,17 @@ class FetchTests(unittest.IsolatedAsyncioTestCase):
             await worker.fetch_bytes(
                 session, "http://example.test/file", "key", 1, max_attempts=2,
             )
+
+
+    async def test_fetch_bytes_stops_past_the_cap(self) -> None:
+        session = _FakeSession([_FakeResponse(200, body=b"x" * 200_000)])
+        old = worker.FETCH_MAX_BYTES
+        worker.FETCH_MAX_BYTES = 100_000
+        try:
+            with self.assertRaisesRegex(RuntimeError, "safety limit"):
+                await worker.fetch_bytes(session, "http://example.test/file", "key", 1)
+        finally:
+            worker.FETCH_MAX_BYTES = old
 
 
 class VersionTests(unittest.TestCase):

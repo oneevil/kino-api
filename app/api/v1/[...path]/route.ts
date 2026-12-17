@@ -3558,6 +3558,14 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pat
         return response;
       }
       if (!syncAuthorized(request)) {
+        // a wrong sync key counts against the address like an anonymous call (guessing it costs the address's
+        // budget and, past the threshold, a ban)
+        const rate = await checkIpRateLimit(request, { endpoint, keyPrefix });
+        if (!rate.allowed) {
+          const limited = withRequestId(error(429, "RATE_LIMITED", "Too many requests"), requestId);
+          recordApiMetric({ keyPrefix, endpoint, status: 429, durationMs: Date.now() - startedAt });
+          return limited;
+        }
         const response = withRequestId(error(401, "UNAUTHORIZED", "Pass a valid sync key"), requestId);
         recordApiMetric({ keyPrefix, endpoint, status: 401, durationMs: Date.now() - startedAt });
         return response;
@@ -3657,6 +3665,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
         return response;
       }
       if (!syncAuthorized(request)) {
+        // a wrong sync key counts against the address like an anonymous call (guessing it costs the address's
+        // budget and, past the threshold, a ban)
+        const rate = await checkIpRateLimit(request, { endpoint, keyPrefix });
+        if (!rate.allowed) {
+          const limited = withRequestId(error(429, "RATE_LIMITED", "Too many requests"), requestId);
+          recordApiMetric({ keyPrefix, endpoint, status: 429, durationMs: Date.now() - startedAt });
+          return limited;
+        }
         const response = withRequestId(error(401, "UNAUTHORIZED", "Pass a valid sync key"), requestId);
         recordApiMetric({ keyPrefix, endpoint, status: 401, durationMs: Date.now() - startedAt });
         return response;

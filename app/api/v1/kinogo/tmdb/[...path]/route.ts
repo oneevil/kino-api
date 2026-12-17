@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readCapped } from "@/lib/body-limit";
 import { error } from "@/lib/http";
 import { kinogoServer } from "@/lib/kinogo/auth";
 import { kinogoRateLimited } from "@/lib/kinogo/rate";
@@ -36,9 +37,10 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pat
   } catch {
     return error(502, "UPSTREAM_UNAVAILABLE", "TMDB не ответил.");
   }
-  const body = await upstream.arrayBuffer();
-  if (body.byteLength > MAX_BODY) return error(502, "UPSTREAM_UNAVAILABLE", "Ответ TMDB слишком большой.");
-  return new NextResponse(body, {
+  // read with the cap on the stream: a huge answer is cut off, not held whole first
+  const body = await readCapped(upstream.body, MAX_BODY).catch(() => null);
+  if (body === null) return error(502, "UPSTREAM_UNAVAILABLE", "Ответ TMDB слишком большой.");
+  return new NextResponse(Buffer.from(body), {
     status: upstream.status,
     headers: { "Content-Type": upstream.headers.get("content-type") ?? "application/json", "Cache-Control": "no-store" },
   });

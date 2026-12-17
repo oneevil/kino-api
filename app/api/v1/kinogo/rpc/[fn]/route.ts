@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { readCapped } from "@/lib/body-limit";
 import { query } from "@/lib/db";
 import { error, json } from "@/lib/http";
 import { kinogoServer } from "@/lib/kinogo/auth";
@@ -50,6 +51,8 @@ const CALLS: Record<string, Call> = {
   submit_releases: (a, server) => scalar(`SELECT kg.submit_releases($1, $2::jsonb) AS v`, [server, jsonArg(videoOnly(a.p_rows))]),
 };
 
+const MAX_BODY = 5_000_000;
+
 export async function POST(request: NextRequest, context: { params: Promise<{ fn: string }> }) {
   const limited = await kinogoRateLimited(request, "kinogo/rpc");
   if (limited) return limited;
@@ -59,8 +62,16 @@ export async function POST(request: NextRequest, context: { params: Promise<{ fn
   const call = CALLS[fn];
   if (!call) return error(404, "NOT_FOUND", `Нет такого вызова: ${fn}.`);
   const length = Number(request.headers.get("content-length") ?? 0);
-  if (length > 5_000_000) return error(400, "INVALID_REQUEST", "Слишком большое тело запроса.");
-  const args = (await request.json().catch(() => ({}))) as Args | null;
+  if (length > MAX_BODY) return error(413, "INVALID_REQUEST", "Слишком большое тело запроса.");
+  // the size is checked on the stream too: a chunked body has no Content-Length
+  const raw = await readCapped(request.body, MAX_BODY).catch(() => new Uint8Array(0));
+  if (raw === null) return error(413, "INVALID_REQUEST", "Слишком большое тело запроса.");
+  let args: Args | null = {};
+  try {
+    args = raw.byteLength ? (JSON.parse(new TextDecoder().decode(raw)) as Args | null) : {};
+  } catch {
+    args = {};
+  }
   try {
     return json(await call(args && typeof args === "object" ? args : {}, server));
   } catch (cause) {
