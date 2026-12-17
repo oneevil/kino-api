@@ -11,8 +11,9 @@ import { countryCodeForName, genreNamesForDb, labelLocale, localeKey, localizeCo
 import { decodeRecommendationCache, encodeRecommendationCache, isLegacyRecommendationCache, mergeCachedRecommendationResources, type CachedRecommendation } from "@/lib/recommendation-cache";
 import { buildRecommendationQuery } from "@/lib/recommendation-query";
 import { readSharedCache, readSharedCacheAny, withSharedSingleflight, writeSharedCache } from "@/lib/shared-cache";
+import { reserveProviderRequest } from "@/lib/provider-quota";
 import { cachedEndpoint } from "@/lib/endpoint-cache";
-import { buildTitleSearchQuery } from "@/lib/title-search";
+import { buildTitleSearchQuery, escapeLike } from "@/lib/title-search";
 import { buildDirectBatchQuery, directBatchId, isDirectBatchSource, type DirectBatchRow } from "@/lib/title-batch";
 import { countryFilterClause, minVotesClause, parseMinVotes } from "@/lib/title-filters";
 import { creditsKey, groupCredits, type TitleCreditRow } from "@/lib/credits";
@@ -189,7 +190,9 @@ function decodeCursor(value: string | null): { updatedAt: string; id: number; ty
   } catch { return null; }
 }
 
+// a genre set's "rare?" answer; bounded: genre= is free text, each unknown value would stay for ever
 const rareGenreCache = new Map<string, boolean>();
+const RARE_GENRE_CACHE_MAX = 256;
 
 async function listTitles(request: NextRequest) {
   const { limit, page, offset } = pagination(request);
@@ -213,6 +216,7 @@ async function listTitles(request: NextRequest) {
   }
   if (search.get("genre")) {
     const value = search.get("genre")?.trim();
+    if (value && value.length > 200) return error(400, "INVALID_REQUEST", "genre is too long");
     if (value) {
       const names = genreNamesForDb(value).map((name) => name.toLowerCase());
       if (names.length) {
@@ -233,6 +237,10 @@ async function listTitles(request: NextRequest) {
             [names],
           );
           rare = Number(sampled.rows[0]?.n ?? 0) <= 5_000;
+          if (rareGenreCache.size >= RARE_GENRE_CACHE_MAX) {
+            const oldest = rareGenreCache.keys().next().value;
+            if (oldest !== undefined) rareGenreCache.delete(oldest);
+          }
           rareGenreCache.set(key, rare);
         }
         const genreParam = `$${values.length + 1}`;
@@ -553,6 +561,17 @@ async function kinopoiskPerson(request: NextRequest, kpPersonId: number) {
 
   const key = process.env.KP_API_KEY!.trim();
   if (!key) return error(503, "UPSTREAM_UNAVAILABLE", "Kinopoisk API key is not configured");
+  // an id Kinopoisk said it does not know: not asked again for a day (random ids would burn the daily quota)
+  const missingKey = `kp-person-missing:${kpPersonId}`;
+  if (!row && !refresh && (await readSharedCache<boolean>(missingKey, "person"))) {
+    return error(404, "NOT_FOUND", "Person not found");
+  }
+  // the shared daily Kinopoisk budget, as the workers count it (a request past it is not made)
+  const kpDailyLimit = Number(process.env.KP_DAILY_LIMIT);
+  const reservation = await reserveProviderRequest("kp", {
+    dailyLimit: Number.isFinite(kpDailyLimit) && kpDailyLimit > 0 ? kpDailyLimit : null,
+  });
+  if (reservation !== "ok") return staleResponse();
   const base = process.env.KP_API_BASE!.replace(/\/$/, "");
   let response: Response;
   try {
@@ -564,6 +583,7 @@ async function kinopoiskPerson(request: NextRequest, kpPersonId: number) {
     return staleResponse();
   }
   if (response.status === 404) {
+    if (!row) await writeSharedCache(missingKey, "person", true, 24 * 60 * 60).catch(() => undefined);
     return row ? staleResponse() : error(404, "NOT_FOUND", "Person not found");
   }
   if (response.status !== 200) return staleResponse();
@@ -2128,13 +2148,17 @@ async function seasonSkipMarkers(
 async function people(request: NextRequest) {
   const { limit, page, offset } = pagination(request);
   const term = request.nextUrl.searchParams.get("q")?.trim();
-  const values = term ? [`${term}%`, limit + 1, offset] : [limit + 1, offset];
+  if (term !== undefined && term !== "" && (term.length < 2 || term.length > 100)) {
+    return error(400, "INVALID_REQUEST", "q must be 2 to 100 characters");
+  }
+  // a prefix search: % and _ in q are plain characters, not wildcards (q=%а% would scan and sort all of cast_crew)
+  const values = term ? [`${escapeLike(term)}%`, limit + 1, offset] : [limit + 1, offset];
   const resultRows = await memoizeAsync(`people:${term?.toLocaleLowerCase() ?? "all"}:${page}:${limit}`, 30_000, async () => {
     const result = await query(
       `SELECT id, name_ru, name_en, profile_path, birth_date,
               death_date, place_of_birth, imdb_id, known_for_department, popularity
        FROM cast_crew
-       ${term ? "WHERE lower(name_ru) LIKE lower($1) OR lower(name_en) LIKE lower($1)" : ""}
+       ${term ? "WHERE lower(name_ru) LIKE lower($1) ESCAPE '\\' OR lower(name_en) LIKE lower($1) ESCAPE '\\'" : ""}
        ORDER BY name_ru NULLS LAST, name_en NULLS LAST LIMIT $${term ? 2 : 1} OFFSET $${term ? 3 : 2}`, values,
     );
     return result.rows;

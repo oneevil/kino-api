@@ -22,9 +22,20 @@ function quote(value: string) {
   return `"${value.replaceAll('"', '""')}"`;
 }
 
-function configuredTables() {
-  const configured = (process.env.SYNC_TABLES!).split(",").map((value) => value.trim()).filter(Boolean);
-  return configured.length ? new Set(configured) : null;
+/**
+ * Tables /api/v1/sync never reads or writes, whatever SYNC_TABLES says: accounts, sessions, keys and limits. With
+ * them a holder of SYNC_API_KEY could write themselves a session or a key.
+ */
+export const NEVER_SYNCED_TABLES: ReadonlySet<string> = new Set([
+  "users", "user_api_keys", "user_sessions", "telegram_login_challenges",
+  "auth_rate_limits", "api_key_rate_limits", "ip_rate_limits", "api_migrations",
+]);
+
+/** The tables to sync: SYNC_TABLES less NEVER_SYNCED_TABLES. An empty list is an error, not "every table". */
+export function configuredTables(raw = process.env.SYNC_TABLES ?? ""): Set<string> {
+  const configured = raw.split(",").map((value) => value.trim()).filter((name) => name && !NEVER_SYNCED_TABLES.has(name));
+  if (!configured.length) throw new Error("SYNC_TABLES is empty: list the tables /api/v1/sync may read and write");
+  return new Set(configured);
 }
 
 async function loadSchema(client: PoolClient): Promise<SyncSchema> {
@@ -35,7 +46,7 @@ async function loadSchema(client: PoolClient): Promise<SyncSchema> {
     WHERE n.nspname='public' AND c.relkind IN ('r','p')
       AND EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid=c.oid AND i.indisprimary)
     ORDER BY c.relname`);
-  const names = tableRows.rows.map((row) => row.table_name).filter((name) => !allowed || allowed.has(name));
+  const names = tableRows.rows.map((row) => row.table_name).filter((name) => allowed.has(name));
   const tables: Record<string, TableMeta> = {};
   for (const table of names) {
     const columns = await client.query<Column>(`

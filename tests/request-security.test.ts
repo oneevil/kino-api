@@ -112,3 +112,12 @@ describe("isMasterApiKey authorization", () => {
     expect(isMasterApiKey(req)).toBe(false);
   });
 });
+
+describe("escapeLike", () => {
+  it("makes % _ and \\ plain characters of a LIKE prefix", async () => {
+    const { escapeLike } = await import("../lib/title-search");
+    expect(escapeLike("%а%")).toBe("\\%а\\%");
+    expect(escapeLike("a_b\\c")).toBe("a\\_b\\\\c");
+    expect(escapeLike("Иван")).toBe("Иван");
+  });
+});

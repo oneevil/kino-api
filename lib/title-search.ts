@@ -14,7 +14,7 @@ export interface TitleSearchOptions {
   offset?: number;
 }
 
-function escapeLike(value: string) {
+export function escapeLike(value: string) {
   return value.replace(/[\\%_]/g, "\\$&");
 }
 
