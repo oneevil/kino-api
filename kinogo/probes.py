@@ -8,6 +8,7 @@ import base64
 import hashlib
 import html
 import json
+import math
 import posixpath
 import re
 import struct
@@ -184,6 +185,24 @@ def _hdr(transfer: str, side: list) -> str:
     return ""
 
 
+def _int(v: Any, hi: int) -> int:
+    """A count another server sent, 0..hi; anything else (not a number, out of range) is 0: a value the tables'
+    integer columns cannot hold would fail the whole page's publish."""
+    try:
+        n = int(v or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return n if 0 <= n <= hi else 0
+
+
+MAX_CHANNELS = 64
+MAX_SIDE = 100_000  # a frame's width or height
+MAX_KBPS = 10_000_000
+MAX_DURATION = 10_000_000.0  # seconds: about 115 days
+MAX_NUMBER = 100_000  # a season, an episode
+MAX_FILE_ID = 2**31 - 1
+
+
 def _kbps(rate: Any, tags: dict) -> int:
     try:
         n = int(rate or 0)
@@ -198,7 +217,8 @@ def _kbps(rate: Any, tags: dict) -> int:
             if v > 0:
                 n = v
                 break
-    return (n + 500) // 1000
+    kbps = (n + 500) // 1000
+    return kbps if 0 <= kbps <= MAX_KBPS else 0
 
 
 def _track(n: int, **kw: Any) -> dict:
@@ -216,7 +236,9 @@ def tracks_from(probe: Any, files: list[dict]) -> tuple[float, str, list[dict], 
     if isinstance(probe, dict):
         try:
             duration = float((probe.get("format") or {}).get("duration") or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            duration = 0.0
+        if not math.isfinite(duration) or not 0 <= duration <= MAX_DURATION:
             duration = 0.0
         for s in probe.get("streams") or []:
             if not isinstance(s, dict):
@@ -228,10 +250,10 @@ def tracks_from(probe: Any, files: list[dict]) -> tuple[float, str, list[dict], 
             profile = str(s.get("profile") or "")
             title = str(tags.get("title") or "")
             common = dict(lang=str(tags.get("language") or ""), title=title, codec=codec,
-                          channels=int(s.get("channels") or 0), profile=profile, default=disp.get("default") == 1)
+                          channels=_int(s.get("channels"), MAX_CHANNELS), profile=profile, default=disp.get("default") == 1)
             if kind == "video":
                 if not video and not disp.get("attached_pic"):
-                    video = f"{codec.upper()} {profile} {int(s.get('width') or 0)}×{int(s.get('height') or 0)}".strip()
+                    video = f"{codec.upper()} {profile} {_int(s.get('width'), MAX_SIDE)}×{_int(s.get('height'), MAX_SIDE)}".strip()
                     hdr = _hdr(str(s.get("color_transfer") or ""), s.get("side_data_list") or [])
                     if hdr:
                         video += " " + hdr
@@ -245,7 +267,7 @@ def tracks_from(probe: Any, files: list[dict]) -> tuple[float, str, list[dict], 
         ext = posixpath.splitext(p)[1].lower()
         if ext in _sub_ext:
             name = _base(p)
-            subs.append(_track(int(f.get("id") or 0), title=name, file=True, lang=_guess_lang(p), codec=ext[1:],
+            subs.append(_track(_int(f.get("id"), MAX_FILE_ID), title=name, file=True, lang=_guess_lang(p), codec=ext[1:],
                                forced=bool(_forced.search(name))))
     return duration, video, audio, subs
 
@@ -357,6 +379,10 @@ def read(body: Any) -> tuple[dict, str] | None:
     if not audio and not video:
         return None
     videos, seasons, episodes, count = contents(files)
+    if max(seasons) > MAX_NUMBER:
+        seasons = [0, 0]
+    if max(episodes) > MAX_NUMBER:
+        episodes, count = [0, 0], 0
     p: dict[str, Any] = {"hash": h}
     if body.get("file"):
         p["file"] = str(body["file"])
