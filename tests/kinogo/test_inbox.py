@@ -67,10 +67,14 @@ class Conn:
         got = json.loads(probes)
         if any(p["hash"] in self.db.refuse for p in got):
             raise Refused("integer out of range")
+        if any(p["hash"] in self.db.slow for p in got):
+            raise Down("canceling statement due to statement timeout")
         self.db.pending["published"] += [p["hash"] for p in got]
         return len(got)
 
     async def executemany(self, sql, rows):
+        if self.db.down:
+            raise Down("connection lost")
         self.db.pending["log"] += rows
 
     async def execute(self, sql, *args):
@@ -79,8 +83,8 @@ class Conn:
 
 
 class Pool:
-    def __init__(self, rows, refuse=(), down=False):
-        self.rows, self.refuse, self.down = rows, set(refuse), down
+    def __init__(self, rows, refuse=(), down=False, slow=()):
+        self.rows, self.refuse, self.down, self.slow = rows, set(refuse), down, set(slow)
         self.deleted, self.published, self.log = [], [], []
 
     async def fetch(self, sql, limit):
@@ -115,9 +119,55 @@ class InboxTest(unittest.TestCase):
 
     def test_the_database_failing_keeps_the_queue(self) -> None:
         pool = Pool([row(1, body("c" * 40))], down=True)
-        with self.assertRaises(Down):
+        with self.assertRaises(inbox.PageFailed) as got:
             asyncio.run(inbox.page(pool))
+        self.assertEqual(got.exception.first, 1)
         self.assertEqual(pool.deleted, [])
+        # stubborn on a database that is down: still nothing lost
+        with self.assertRaises(inbox.PageFailed):
+            asyncio.run(inbox.page(pool, stubborn=True))
+        self.assertEqual(pool.deleted, [])
+
+    def test_a_page_failing_again_and_again_goes_row_by_row(self) -> None:
+        good, slow = "e" * 40, "f" * 40
+        pool = Pool([row(1, body(good)), row(2, body(slow))], slow={slow})
+        with self.assertRaises(inbox.PageFailed):
+            asyncio.run(inbox.page(pool))
+        n, done = asyncio.run(inbox.page(pool, stubborn=True))
+        self.assertEqual((n, done), (2, 1))
+        self.assertEqual(sorted(pool.deleted), [1, 2])
+        self.assertEqual(pool.published, [good])
+
+    def test_run_turns_stubborn_after_repeated_failures(self) -> None:
+        calls = []
+
+        async def fake_page(pool, stubborn=False):
+            calls.append(stubborn)
+            if len(calls) <= inbox.FAIL_LIMIT:
+                raise inbox.PageFailed(7, Down("timeout"))
+            stop.set()
+            return 1, 1
+
+        async def fake_connect(**kw):
+            class P:
+                async def close(self):
+                    pass
+            return P()
+
+        orig = (inbox.page, inbox.connect, inbox.IDLE)
+        inbox.page, inbox.connect, inbox.IDLE = fake_page, fake_connect, 0
+        try:
+            stop = None
+
+            async def go():
+                nonlocal stop
+                stop = asyncio.Event()
+                await inbox.run(stop)
+
+            asyncio.run(go())
+        finally:
+            inbox.page, inbox.connect, inbox.IDLE = orig
+        self.assertEqual(calls, [False] * inbox.FAIL_LIMIT + [True])
 
     def test_a_parser_crash_is_a_row_not_fit(self) -> None:
         orig = inbox.read

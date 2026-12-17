@@ -78,47 +78,74 @@ async def commit(pool, items: list[tuple]) -> int:
     return done or 0
 
 
-async def page(pool) -> tuple[int, int]:
+async def page(pool, stubborn: bool = False) -> tuple[int, int]:
     """One page: (rows read, probes published). A page the database refuses is published row by row, and a row it
-    refuses on its own is dropped (logged as not fit): one bad row never stalls the queue."""
+    refuses on its own is dropped (logged as not fit): one bad row never stalls the queue.
+    stubborn: the same page failed FAIL_LIMIT times in a row for another reason (a statement timeout on a huge
+    body, say): it goes row by row at once, and a row that fails on its own for any reason is dropped."""
     rows = await pool.fetch("SELECT id, user_id, at, body::text AS body FROM probe_inbox ORDER BY id LIMIT $1", ROWS)
     if not rows:
         return 0, 0
     items = [(r, parse(r)) for r in rows]
-    try:
-        return len(rows), await commit(pool, items)
-    except Exception as error:  # noqa: BLE001 - sorted below: a refused value or the database failing
-        if not bad_data(error):
-            raise
-        log.warning("inbox: the page was refused (%s), publishing row by row", error)
+    if not stubborn:
+        try:
+            return len(rows), await commit(pool, items)
+        except Exception as error:  # noqa: BLE001 - sorted below: a refused value or the database failing
+            if not bad_data(error):
+                raise PageFailed(rows[0]["id"], error) from error
+            log.warning("inbox: the page was refused (%s), publishing row by row", error)
+    else:
+        log.warning("inbox: page at row %s keeps failing, publishing row by row", rows[0]["id"])
     done = 0
     for r, got in items:
         try:
             done += await commit(pool, [(r, got)])
         except Exception as error:  # noqa: BLE001
-            if not bad_data(error) or got is None:
-                raise
+            if got is None or not (bad_data(error) or stubborn):
+                raise PageFailed(rows[0]["id"], error) from error
             log.warning("inbox: row %s dropped: %s", r["id"], error)
-            await commit(pool, [(r, None)])
+            try:
+                await commit(pool, [(r, None)])
+            except Exception as again:  # noqa: BLE001 - the database failing: the row stays in the queue
+                raise PageFailed(rows[0]["id"], again) from again
     return len(rows), done
+
+
+class PageFailed(Exception):
+    """A page failed for a reason other than refused values: first is its first row's id."""
+
+    def __init__(self, first: int, error: BaseException) -> None:
+        super().__init__(str(error))
+        self.first = first
+
+
+FAIL_LIMIT = 3  # the same page failing this many times in a row: gone through row by row (stubborn)
+BACKOFF_MAX = 600  # seconds: the longest pause after failures
 
 
 async def run(stop: asyncio.Event) -> None:
     pool = await connect(max_size=2)
+    failing_at, fails = None, 0  # the page that failed last (its first row) and how many times in a row
     try:
         while not stop.is_set():
+            pause = IDLE
             try:
-                n, done = await page(pool)
+                n, done = await page(pool, stubborn=fails >= FAIL_LIMIT)
             except Exception as error:  # the database failing: the queue is kept, read again after the pause
-                log.warning("inbox: %s", error)
+                first = getattr(error, "first", None)
+                fails = fails + 1 if first is not None and first == failing_at else 1
+                failing_at = first
+                pause = min(IDLE * 2 ** (fails - 1), BACKOFF_MAX)
+                log.warning("inbox: %s (%d time(s) in a row; next look in %d s)", error, fails, pause)
                 n = 0
             else:
+                failing_at, fails = None, 0
                 if n:
                     log.info("inbox: %d read, %d published", n, done)
             if n == ROWS:
                 continue
             try:
-                await asyncio.wait_for(stop.wait(), IDLE)
+                await asyncio.wait_for(stop.wait(), pause)
             except asyncio.TimeoutError:
                 pass
     finally:
