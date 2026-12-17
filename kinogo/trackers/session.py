@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import ipaddress
 import json
 import logging
 import re
+import socket
 import ssl
 import time
 from dataclasses import dataclass
@@ -97,6 +99,38 @@ async def read_body(resp: aiohttp.ClientResponse) -> bytes:
 def same_site(host: str, site: str) -> bool:
     host, site = host.lower(), site.lower().removeprefix("www.")
     return host == site or host.endswith("." + site)
+
+
+MAX_REDIRECTS = 10
+
+
+def public_ip(ip: str) -> bool:
+    addr = ipaddress.ip_address(ip.split("%", 1)[0])
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return addr.is_global and not addr.is_multicast
+
+
+async def redirect_allowed(url: str, site: str) -> bool:
+    """A redirect's target may be followed: http(s), and the tracker's own site or a host on public addresses only
+    (a tracker gone bad must not send the crawl into the containers next to it or the server's own loopback)."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.scheme not in ("http", "https") or not host:
+        return False
+    try:
+        if not public_ip(host):
+            return False  # an address literal: public ones only, the site's own name or not
+        return True
+    except ValueError:
+        pass  # a name
+    if site and same_site(host, site):
+        return True
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, parts.port or 443, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    return bool(infos) and all(public_ip(info[4][0]) for info in infos)
 
 
 def is_challenge(status: int, headers: Any, body: bytes) -> bool:
@@ -237,9 +271,21 @@ class Session:
         h = self._headers(headers)
         if data is not None:
             h.setdefault("Content-Type", "application/x-www-form-urlencoded")
+        # redirects followed here, each target checked (redirect_allowed) before it is asked
         async with self.sem:
-            async with self.client().request(method, url, data=data, headers=h, allow_redirects=True) as resp:
-                return resp.status, resp.headers, await read_body(resp), str(resp.url)
+            for _ in range(MAX_REDIRECTS + 1):
+                async with self.client().request(method, url, data=data, headers=h, allow_redirects=False) as resp:
+                    location = resp.headers.get("Location")
+                    if resp.status not in (301, 302, 303, 307, 308) or not location:
+                        return resp.status, resp.headers, await read_body(resp), str(resp.url)
+                    target = urljoin(str(resp.url), location)
+                if not await redirect_allowed(target, self.host()):
+                    raise RuntimeError(f"a redirect to {urlsplit(target).hostname or target!r} refused")
+                if resp.status == 303 or (resp.status in (301, 302) and method == "POST"):
+                    method, data = "GET", None
+                    h = {k: v for k, v in h.items() if k.lower() != "content-type"}
+                url = target
+            raise RuntimeError("too many redirects")
 
     async def do(
         self, method: str, url: str, data: str | None = None, headers: dict[str, str] | None = None
