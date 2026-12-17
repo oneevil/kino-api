@@ -5,7 +5,7 @@ import type { ApiEndpoint } from "../api-catalog";
  * «KinoGo»). The calls themselves: app/api/v1/kinogo/; the whole story: docs/kinogo.md.
  */
 
-const SERVER_KEY = "Нужен API-ключ сервера KinoGo: живой ключ kinoapi (Authorization: Bearer kino_live_… или X-API-Key), владелец которого вошёл через Telegram; подходит и мастер-ключ. Очереди и лимиты считаются по ключу.";
+const SERVER_KEY = "Нужен API-ключ сервера KinoGo: живой ключ kinoapi (Authorization: Bearer kino_live_… или X-API-Key) с отметкой «Сервер KinoGo», которую ставит администратор; владелец ключа вошёл через Telegram. Обычный ключ пользователя получает 401. Подходит и мастер-ключ. Очереди и лимиты считаются по ключу.";
 const RPC = "Тело — JSON-объект с аргументами, не больше 5 МБ. Ответ тот же, что отдавала Supabase kino-db на /rest/v1/rpc/<имя>: сервер KinoGo переходит на kinoapi сменой адреса.";
 
 const rpc = (id: string, title: string, description: string, body: unknown, response: unknown): ApiEndpoint => ({
