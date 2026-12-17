@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "./db";
 import { hashToken } from "./auth";
@@ -48,10 +49,28 @@ export function isMasterApiKey(request: NextRequest): boolean {
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   const apiKey = request.headers.get("x-api-key");
   const candidate = token || apiKey;
-  return Boolean(candidate && keys.includes(candidate));
+  if (!candidate) return false;
+  // compared as digests of one length, in constant time: the answer's timing says nothing about a key's prefix
+  const digest = createHash("sha256").update(candidate).digest();
+  let found = false;
+  for (const key of keys) {
+    if (timingSafeEqual(digest, createHash("sha256").update(key).digest())) found = true;
+  }
+  return found;
 }
 
+/**
+ * How long a key's check is kept in memory. A revoked key stops working on this replica at once (the caches are
+ * cleared) and on the others within this time.
+ */
+export const KEY_CACHE_MS = 10_000;
+
 const authCache = new Map<string, { ok: boolean; expiresAt: number }>();
+
+/** Forget the cached key checks (after a key is changed, revoked or deleted). */
+export function clearApiKeyCache() {
+  authCache.clear();
+}
 
 export async function authorize(request: NextRequest) {
   if (isMasterApiKey(request)) return true;
@@ -72,7 +91,7 @@ export async function authorize(request: NextRequest) {
      ) SELECT id FROM candidate LIMIT 1`, [tokenHash],
   );
   const ok = Boolean(result.rows[0]);
-  authCache.set(tokenHash, { ok, expiresAt: Date.now() + 30_000 });
+  authCache.set(tokenHash, { ok, expiresAt: Date.now() + KEY_CACHE_MS });
   if (authCache.size > 2_000) {
     const now = Date.now();
     for (const [key, value] of authCache) {

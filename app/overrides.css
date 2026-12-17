@@ -169,6 +169,22 @@
   box-shadow: 0 0 0 2px rgba(0, 229, 153, 0.1);
 }
 
+.admin-field-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.admin-field-check input,
+.admin-field.admin-field-check input {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 2px 0 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+
 .admin-presets-wrap {
   display: flex;
   align-items: center;

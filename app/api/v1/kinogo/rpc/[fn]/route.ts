@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { query } from "@/lib/db";
 import { error, json } from "@/lib/http";
 import { kinogoServer } from "@/lib/kinogo/auth";
+import { kinogoRateLimited } from "@/lib/kinogo/rate";
 import { videoOnly } from "@/lib/kinogo/releases";
 
 export const dynamic = "force-dynamic";
@@ -50,6 +51,8 @@ const CALLS: Record<string, Call> = {
 };
 
 export async function POST(request: NextRequest, context: { params: Promise<{ fn: string }> }) {
+  const limited = await kinogoRateLimited(request, "kinogo/rpc");
+  if (limited) return limited;
   const server = await kinogoServer(request);
   if (server === null) return error(401, "UNAUTHORIZED", "Нужен API-ключ сервера KinoGo.");
   const { fn } = await context.params;

@@ -4,9 +4,16 @@ import { query, withClient } from "@/lib/db";
 import {
   SESSION_COOKIE, activeApiKeys, consumeRateLimit, getCurrentUser, hashToken,
   issueApiKey, randomToken, requestMeta, revokeCurrentSession, sessionCookie,
-  isAdminUser, issueAdminApiKey, allAdminApiKeys, updateApiKey, revokeApiKey, deleteApiKey,
+  apiKeyKind, isAdminUser, issueAdminApiKey, allAdminApiKeys, updateApiKey, revokeApiKey, deleteApiKey,
 } from "@/lib/auth";
-import { invalidateKeyRateLimitCache } from "@/lib/rate-limit";
+import { clearKinogoKeyCache } from "@/lib/kinogo/auth";
+import { invalidateKeyRateLimitCache as forgetKeyLimits } from "@/lib/rate-limit";
+
+/** A key changed: forget its cached checks and limits on this replica (the others forget within KEY_CACHE_MS). */
+function invalidateKeyRateLimitCache() {
+  forgetKeyLimits();
+  clearKinogoKeyCache();
+}
 import { isAllowedMutationOrigin } from "@/lib/request-security";
 
 export const dynamic = "force-dynamic";
@@ -222,6 +229,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
       if (!user) return failure("Необходимо войти в аккаунт.", 401, "UNAUTHORIZED");
       const data = await body(request);
       const token = await issueApiKey(user.id, String(data.name ?? "Default"));
+      invalidateKeyRateLimitCache(); // the old key is revoked: forget it now
       return result({ data: { token, shownOnce: true } }, 201);
     }
     if (action === "admin-key-create") {
@@ -233,8 +241,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
       if (!Number.isFinite(rawRps) || rawRps < 1 || rawRps > 30) {
         return failure("Лимит запросов должен быть от 1 до 30 в секунду.", 400, "INVALID_RATE_LIMIT");
       }
+      const kind = data.kind === undefined || data.kind === null || data.kind === "" ? "user" : apiKeyKind(data.kind);
+      if (!kind) return failure("Тип ключа: user или kinogo.", 400, "INVALID_REQUEST");
       const targetUserId = typeof data.userId === "number" && Number.isSafeInteger(data.userId) && data.userId > 0 ? data.userId : user.id;
-      const created = await issueAdminApiKey({ userId: targetUserId, name, rateLimit: Math.round(rawRps) });
+      const created = await issueAdminApiKey({ userId: targetUserId, name, rateLimit: Math.round(rawRps), kind });
       invalidateKeyRateLimitCache();
       return result({ data: created }, 201);
     }
@@ -249,7 +259,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
       if (!Number.isFinite(rawRps) || (rawRps !== 0 && (rawRps < 1 || rawRps > 30))) {
         return failure("Лимит запросов должен быть от 1 до 30 в секунду или 0 — без лимита.", 400, "INVALID_RATE_LIMIT");
       }
-      await updateApiKey(keyId, data.name, Math.round(rawRps));
+      const kind = data.kind === undefined || data.kind === null || data.kind === "" ? null : apiKeyKind(data.kind);
+      if (data.kind !== undefined && data.kind !== null && data.kind !== "" && !kind) {
+        return failure("Тип ключа: user или kinogo.", 400, "INVALID_REQUEST");
+      }
+      await updateApiKey(keyId, data.name, Math.round(rawRps), kind);
       invalidateKeyRateLimitCache();
       return result({ data: { updated: true } });
     }

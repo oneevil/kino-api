@@ -19,6 +19,7 @@ import { AccountSidebar, type AccountTab } from "@/components/AccountSidebar";
 
 export interface ApiKeyInfo {
   id: number;
+  kind?: "user" | "kinogo";
   name: string;
   key_prefix: string;
   rate_limit: number | null;
@@ -72,6 +73,7 @@ export function AccountPanel({
   const [showCreate, setShowCreate] = useState(false);
   const [createName, setCreateName] = useState("");
   const [createRps, setCreateRps] = useState<number | "">(8);
+  const [createKinogo, setCreateKinogo] = useState(false);
   const [creatingKey, setCreatingKey] = useState(false);
   const [adminNewToken, setAdminNewToken] = useState<string | null>(null);
   const [adminCopied, setAdminCopied] = useState(false);
@@ -80,6 +82,7 @@ export function AccountPanel({
   const [editingKeyId, setEditingKeyId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
   const [editRps, setEditRps] = useState<string>("");
+  const [editKinogo, setEditKinogo] = useState(false);
   const [savingKeyId, setSavingKeyId] = useState<number | null>(null);
 
   const telegramLabel = user.telegram_username
@@ -137,6 +140,7 @@ export function AccountPanel({
           name: createName.trim() || "Дополнительный ключ",
           userId: user.id,
           rateLimit: typeof createRps === "number" && createRps > 0 ? createRps : defaultRps,
+          kind: createKinogo ? "kinogo" : "user",
         }),
       });
       const data = await response.json();
@@ -145,6 +149,7 @@ export function AccountPanel({
       setShowCreate(false);
       setCreateName("");
       setCreateRps(defaultRps);
+      setCreateKinogo(false);
       await refreshAdminKeys();
     } catch (cause) {
       window.alert(cause instanceof Error ? cause.message : "Не удалось создать ключ");
@@ -157,6 +162,7 @@ export function AccountPanel({
     setEditingKeyId(key.id);
     setEditName(key.name || "");
     setEditRps(String(key.rate_limit ?? defaultRps));
+    setEditKinogo(key.kind === "kinogo");
   }
 
   async function handleSaveEdit(keyId: number) {
@@ -174,6 +180,7 @@ export function AccountPanel({
           keyId,
           name: editName.trim() || "Без названия",
           rateLimit: Math.round(parsed),
+          kind: editKinogo ? "kinogo" : "user",
         }),
       });
       const data = await response.json();
@@ -426,6 +433,18 @@ export function AccountPanel({
                     </label>
                   </div>
 
+                  <label className="admin-field admin-field-check">
+                    <input
+                      type="checkbox"
+                      checked={createKinogo}
+                      onChange={(e) => setCreateKinogo(e.target.checked)}
+                    />
+                    <span>
+                      Сервер KinoGo: ключ пускают в /api/v1/kinogo/* (раздачи, дорожки, сиды, TMDB).
+                      Обычным пользователям такой ключ не давайте.
+                    </span>
+                  </label>
+
                   <div className="admin-presets-wrap">
                     <span>Быстрый выбор лимита:</span>
                     <div className="admin-presets">
@@ -533,6 +552,7 @@ export function AccountPanel({
                           <div className="admin-key-details">
                             <div className="admin-key-title-row">
                               <strong>{k.name || "Default"}</strong>
+                              {k.kind === "kinogo" && <i className="status-active" title="Ключ сервера KinoGo">KinoGo</i>}
                               {isRevoked ? (
                                 <i className="status-revoked">Отозван</i>
                               ) : (
@@ -585,6 +605,14 @@ export function AccountPanel({
                                   value={editRps}
                                   onChange={(e) => setEditRps(e.target.value)}
                                 />
+                              </label>
+                              <label className="admin-inline-field admin-field-check">
+                                <input
+                                  type="checkbox"
+                                  checked={editKinogo}
+                                  onChange={(e) => setEditKinogo(e.target.checked)}
+                                />
+                                <span>Сервер KinoGo</span>
                               </label>
                               <div className="admin-inline-btns">
                                 <button

@@ -92,6 +92,11 @@ describe("isMasterApiKey authorization", () => {
     } as any;
     expect(isMasterApiKey(reqWithInvalid)).toBe(false);
 
+    // neither a prefix nor a longer string of a master key passes
+    for (const near of ["master-secret", "master-secret-1x", "aster-secret-1"]) {
+      expect(isMasterApiKey({ headers: new Headers({ "x-api-key": near }) } as any)).toBe(false);
+    }
+
     const reqWithoutAuth = {
       headers: new Headers(),
     } as any;

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { error } from "@/lib/http";
 import { kinogoServer } from "@/lib/kinogo/auth";
+import { kinogoRateLimited } from "@/lib/kinogo/rate";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,8 @@ export const dynamic = "force-dynamic";
 const MAX_BODY = 20 << 20;
 
 export async function GET(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  const limited = await kinogoRateLimited(request, "kinogo/tmdb");
+  if (limited) return limited;
   if ((await kinogoServer(request)) === null) return error(401, "UNAUTHORIZED", "Нужен API-ключ сервера KinoGo.");
   const key = process.env.TMDB_API_KEY?.trim();
   if (!key) return error(503, "UPSTREAM_UNAVAILABLE", "Ключ TMDB не задан.");

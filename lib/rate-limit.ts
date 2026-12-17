@@ -2,7 +2,7 @@ import { isIP } from "node:net";
 import { NextRequest } from "next/server";
 import { hashToken } from "./auth";
 import { query } from "./db";
-import { isMasterApiKey } from "./http";
+import { KEY_CACHE_MS, clearApiKeyCache, isMasterApiKey } from "./http";
 
 
 export interface IpRateLimitResult {
@@ -26,8 +26,13 @@ interface IpRateLimitRow {
 
 const customKeyLimits = new Map<string, { limit: number; expiresAt: number }>();
 
+/**
+ * After a key changes: forget its limit and its checks (this replica; the others within KEY_CACHE_MS). The KinoGo
+ * servers' key cache is cleared by the caller (lib/kinogo/auth.ts clearKinogoKeyCache).
+ */
 export function invalidateKeyRateLimitCache() {
   customKeyLimits.clear();
+  clearApiKeyCache();
 }
 
 function boundedInteger(value: string | undefined, min: number, max: number) {
@@ -119,7 +124,7 @@ async function resolveKeyLimit(token: string | null, fallbackLimit: number): Pro
       }
       if (customKeyLimits.size > 2_000) customKeyLimits.clear();
     }
-    customKeyLimits.set(tokenHash, { limit, expiresAt: now + 30_000 });
+    customKeyLimits.set(tokenHash, { limit, expiresAt: now + KEY_CACHE_MS });
     return limit;
   } catch {
     return fallbackLimit;

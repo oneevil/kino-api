@@ -114,8 +114,16 @@ export async function consumeRateLimit(bucket: string, limit: number, windowMinu
   return (result.rows[0]?.attempts ?? limit + 1) <= limit;
 }
 
+/** A key's kind: a person's key for the public API, or a KinoGo server's (the only one /api/v1/kinogo/* takes). */
+export type ApiKeyKind = "user" | "kinogo";
+
+export function apiKeyKind(value: unknown): ApiKeyKind | null {
+  return value === "user" || value === "kinogo" ? value : null;
+}
+
 export interface ApiKeyInfo {
   id: number;
+  kind?: ApiKeyKind;
   name: string;
   key_prefix: string;
   rate_limit: number | null;
@@ -141,7 +149,8 @@ export async function issueApiKey(userId: number, name = "Default") {
     await client.query("BEGIN");
     try {
       await client.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [userId]);
-      await client.query("UPDATE user_api_keys SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL", [userId]);
+      // a person's new key replaces their old ones; KinoGo servers' keys (made by an admin) stay
+      await client.query("UPDATE user_api_keys SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL AND kind='user'", [userId]);
       await client.query(
         "INSERT INTO user_api_keys (user_id, name, key_prefix, key_hash) VALUES ($1,$2,$3,$4)",
         [userId, normalizedName, token.slice(0, 18), hashToken(token)],
@@ -159,10 +168,12 @@ export async function issueAdminApiKey({
   userId,
   name = "Дополнительный",
   rateLimit,
+  kind = "user",
 }: {
   userId: number;
   name?: string;
   rateLimit?: number | null;
+  kind?: ApiKeyKind;
 }) {
   const token = generateApiKey();
   const normalizedName = (name || "Дополнительный").trim().slice(0, 60);
@@ -170,10 +181,10 @@ export async function issueAdminApiKey({
     ? Math.min(30, Math.max(1, Math.round(rateLimit)))
     : 8;
   const result = await query<ApiKeyInfo>(
-    `INSERT INTO user_api_keys (user_id, name, key_prefix, key_hash, rate_limit)
-     VALUES ($1, $2, $3, $4, $5)
-     RETURNING id, name, key_prefix, rate_limit, created_at, last_used_at`,
-    [userId, normalizedName, token.slice(0, 18), hashToken(token), normalizedLimit],
+    `INSERT INTO user_api_keys (user_id, name, key_prefix, key_hash, rate_limit, kind)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING id, kind, name, key_prefix, rate_limit, created_at, last_used_at`,
+    [userId, normalizedName, token.slice(0, 18), hashToken(token), normalizedLimit, kind],
   );
   return {
     token,
@@ -183,7 +194,7 @@ export async function issueAdminApiKey({
 
 export async function allAdminApiKeys(): Promise<ApiKeyInfo[]> {
   const result = await query<ApiKeyInfo>(
-    `SELECT k.id, k.name, k.key_prefix, k.rate_limit, k.created_at, k.last_used_at, k.revoked_at,
+    `SELECT k.id, k.kind, k.name, k.key_prefix, k.rate_limit, k.created_at, k.last_used_at, k.revoked_at,
             k.user_id,
             COALESCE(NULLIF(TRIM(COALESCE(u.telegram_first_name, '') || ' ' || COALESCE(u.telegram_last_name, '')), ''), u.username) AS user_display
      FROM user_api_keys k
@@ -193,7 +204,7 @@ export async function allAdminApiKeys(): Promise<ApiKeyInfo[]> {
   return result.rows;
 }
 
-export async function updateApiKey(keyId: number, name: string, rateLimit: number) {
+export async function updateApiKey(keyId: number, name: string, rateLimit: number, kind?: ApiKeyKind | null) {
   // 0: no limit
   const normalizedLimit = rateLimit === 0
     ? 0
@@ -201,8 +212,8 @@ export async function updateApiKey(keyId: number, name: string, rateLimit: numbe
       ? Math.min(30, Math.max(1, Math.round(rateLimit)))
       : 8;
   await query(
-    "UPDATE user_api_keys SET name = $1, rate_limit = $2 WHERE id = $3",
-    [name.trim().slice(0, 60) || "Без названия", normalizedLimit, keyId],
+    "UPDATE user_api_keys SET name = $1, rate_limit = $2, kind = COALESCE($4, kind) WHERE id = $3",
+    [name.trim().slice(0, 60) || "Без названия", normalizedLimit, keyId, kind ?? null],
   );
 }
 

@@ -67,7 +67,7 @@ DEFAULT_TABLES: tuple[str, ...] = (
 # A target may lag behind local migrations that do not affect synced data.
 # Everything else can change synced-table behaviour (trigger, unique index,
 # default, NOT NULL) and must be applied before importing catalog changes.
-DATA_UNRELATED_MIGRATIONS = frozenset({"124", "127"})
+DATA_UNRELATED_MIGRATIONS = frozenset({"124", "127", "129"})
 
 # Additive columns and their migration are omitted from the legacy manifest
 # schema.  Targets that have not applied the migration keep validating and
