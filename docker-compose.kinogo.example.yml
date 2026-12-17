@@ -4,6 +4,15 @@
 # The solver (solver/: Firefox with a real fingerprint) passes Cloudflare's challenge for the trackers behind it (RuTracker) and
 # PornoLab's own gate: trackers.flaresolverr in kino.yml is then http://solver:8191.
 # introdb-dump lays IntroDB's open daily dump for the introdb_app skip markers: workers.introdb-dump.enabled.
+# Secrets only the app, the Telegram bot and the sync services use: every other service gets them blank (they
+# come in with .env through env_file), so a worker that is broken into holds no master key, sync key or bot token.
+x-no-app-secrets: &no-app-secrets
+  API_KEYS: ""
+  SYNC_API_KEY: ""
+  TELEGRAM_BOT_TOKEN: ""
+  CATALOG_SYNC_EXPORT_KEY: ""
+  CATALOG_SYNC_EXPORT_KEY_PREV: ""
+
 services:
   trackers-crawl:
     env_file:
@@ -19,6 +28,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -55,6 +65,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -88,6 +99,7 @@ services:
     tmpfs:
       - /tmp:exec,mode=1777,size=1G
     environment:
+      <<: *no-app-secrets
       LOG_LEVEL: info
       TZ: ${TZ:-Europe/Moscow}
       # only these sites (and their subdomains) are opened; empty: any public host

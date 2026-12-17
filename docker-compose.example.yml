@@ -1,6 +1,15 @@
 # Copy to docker-compose.yml and fill .env from .env.example.
 # This example intentionally has no hardcoded secrets; safe defaults are used for local bind addresses and worker UIDs.
 # Restore a published catalog dump first. The app image applies bundled migrations to the restored database on startup.
+# Secrets only the app, the Telegram bot and the sync services use: every other service gets them blank (they
+# come in with .env through env_file), so a worker that is broken into holds no master key, sync key or bot token.
+x-no-app-secrets: &no-app-secrets
+  API_KEYS: ""
+  SYNC_API_KEY: ""
+  TELEGRAM_BOT_TOKEN: ""
+  CATALOG_SYNC_EXPORT_KEY: ""
+  CATALOG_SYNC_EXPORT_KEY_PREV: ""
+
 services:
   db:
     image: postgres:16-alpine
@@ -146,6 +155,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -186,6 +196,9 @@ services:
     mem_limit: ${CATALOG_SYNC_MEM_LIMIT}
     cpus: ${CATALOG_SYNC_CPUS}
     environment:
+      API_KEYS: ""
+      SYNC_API_KEY: ""
+      TELEGRAM_BOT_TOKEN: ""
       DB_HOST: ${DB_BIND_ADDRESS:-127.0.0.1}
       DB_PORT: ${DB_PORT:-5432}
       DB_USER: ${DB_USER}
@@ -237,6 +250,7 @@ services:
     mem_limit: ${CATALOG_SYNC_MEM_LIMIT}
     cpus: ${CATALOG_SYNC_CPUS}
     environment:
+      <<: *no-app-secrets
       DB_HOST: ${DB_BIND_ADDRESS:-127.0.0.1}
       DB_PORT: ${DB_PORT:-5432}
       DB_USER: ${DB_USER}
@@ -331,6 +345,10 @@ services:
     restart: unless-stopped
     init: true
     environment:
+      API_KEYS: ""
+      SYNC_API_KEY: ""
+      CATALOG_SYNC_EXPORT_KEY: ""
+      CATALOG_SYNC_EXPORT_KEY_PREV: ""
       DATABASE_URL: postgresql://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
     group_add:
@@ -358,6 +376,10 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      API_KEYS: ""
+      TELEGRAM_BOT_TOKEN: ""
+      CATALOG_SYNC_EXPORT_KEY: ""
+      CATALOG_SYNC_EXPORT_KEY_PREV: ""
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -442,6 +464,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -494,6 +517,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -539,6 +563,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -593,6 +618,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -640,6 +666,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -686,6 +713,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -742,6 +770,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -795,6 +824,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -842,6 +872,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -887,6 +918,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -932,6 +964,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -975,6 +1008,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -1021,6 +1055,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -1069,6 +1104,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -1123,6 +1159,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -1167,6 +1204,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -1217,6 +1255,11 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      # calls this API's own collection endpoints with a master key (API_KEYS)
+      SYNC_API_KEY: ""
+      TELEGRAM_BOT_TOKEN: ""
+      CATALOG_SYNC_EXPORT_KEY: ""
+      CATALOG_SYNC_EXPORT_KEY_PREV: ""
       API_BASE_URL: http://app:3000
       API_KEYS: ${API_KEYS}
       KP_COLLECTIONS_RUN_AT: ${KP_COLLECTIONS_RUN_AT}
@@ -1257,6 +1300,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -1305,6 +1349,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -1349,6 +1394,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -1393,6 +1439,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -1434,6 +1481,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -1486,6 +1534,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -1550,6 +1599,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -1596,6 +1646,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}
@@ -1645,6 +1696,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DATABASE_URL: postgresql://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
       MAINTENANCE_TIMEZONE: ${MAINTENANCE_TIMEZONE}
       MAINTENANCE_RUN_AT: ${MAINTENANCE_RUN_AT}
@@ -1682,6 +1734,7 @@ services:
     entrypoint: ["node", "scripts/public-dump.mjs"]
     command: ["--daemon"]
     environment:
+      <<: *no-app-secrets
       DATABASE_URL: postgresql://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
       PUBLIC_DUMP_ENABLED: ${PUBLIC_DUMP_ENABLED}
       PUBLIC_DUMP_INTERVAL_DAYS: ${PUBLIC_DUMP_INTERVAL_DAYS}
@@ -1733,6 +1786,7 @@ services:
     init: true
     user: "${WORKER_UID:-1000}:${WORKER_GID:-1000}"
     environment:
+      <<: *no-app-secrets
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER}

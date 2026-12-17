@@ -97,6 +97,8 @@ ALLOW_INSECURE_HTTP=false
 
 Свой новый ключ пользователя (`/account` → «Создать ключ») заменяет только его прежний собственный ключ. Ключи, выданные администратором (партнёрские и серверов KinoGo, миграция `130`, столбец `origin`), остаются.
 
+Секреты приложения (`API_KEYS`, `SYNC_API_KEY`, `TELEGRAM_BOT_TOKEN`, `CATALOG_SYNC_EXPORT_KEY*`) приходят в контейнеры вместе с `.env` через `env_file`, но в `docker-compose.example.yml` и `docker-compose.kinogo.example.yml` каждый сервис, которому они не нужны, получает их пустыми (якорь `x-no-app-secrets`). Их сохраняют только `app`, `telegram-bot` (токен бота), `updater` (`SYNC_API_KEY` для старой синхронизации), `catalog-sync-export` (ключ экспорта) и `kp-collections` (`API_KEYS`: он ходит в API этого же сервера). Если ваш `docker-compose.yml` скопирован из примера раньше, перенесите якорь и строки `<<: *no-app-secrets` в свой файл.
+
 TLS завершается на внешнем reverse proxy или балансировщике. Передавайте:
 
 - `Host`;
