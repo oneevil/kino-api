@@ -80,7 +80,13 @@ export async function revokeCurrentSession() {
   if (token) await query("DELETE FROM user_sessions WHERE token_hash=$1", [hashToken(token)]);
 }
 
-export function sessionCookie(token: string) {
+/** how long a session lives: an admin's a week (a stolen cookie manages every key), anybody else's SESSION_DAYS */
+export const ADMIN_SESSION_DAYS = 7;
+export function sessionDaysFor(user: { telegram_id?: string }): number {
+  return isAdminUser(user) ? ADMIN_SESSION_DAYS : SESSION_DAYS;
+}
+
+export function sessionCookie(token: string, days = SESSION_DAYS) {
   return {
     name: SESSION_COOKIE,
     value: token,
@@ -88,7 +94,7 @@ export function sessionCookie(token: string) {
     secure: process.env.COOKIE_SECURE === "true",
     sameSite: "lax" as const,
     path: "/",
-    maxAge: SESSION_DAYS * 24 * 60 * 60,
+    maxAge: days * 24 * 60 * 60,
   };
 }
 
@@ -149,8 +155,11 @@ export async function issueApiKey(userId: number, name = "Default") {
     await client.query("BEGIN");
     try {
       await client.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [userId]);
-      // a person's new key replaces their old ones; KinoGo servers' keys (made by an admin) stay
-      await client.query("UPDATE user_api_keys SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL AND kind='user'", [userId]);
+      // a person's new key replaces their own earlier one; keys an admin made (partners', KinoGo servers') stay
+      await client.query(
+        "UPDATE user_api_keys SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL AND kind='user' AND origin='self'",
+        [userId],
+      );
       await client.query(
         "INSERT INTO user_api_keys (user_id, name, key_prefix, key_hash) VALUES ($1,$2,$3,$4)",
         [userId, normalizedName, token.slice(0, 18), hashToken(token)],
@@ -177,12 +186,15 @@ export async function issueAdminApiKey({
 }) {
   const token = generateApiKey();
   const normalizedName = (name || "Дополнительный").trim().slice(0, 60);
-  const normalizedLimit = typeof rateLimit === "number" && Number.isFinite(rateLimit) && rateLimit > 0
-    ? Math.min(30, Math.max(1, Math.round(rateLimit)))
-    : 8;
+  // 0 = no limit: only for a KinoGo server's key (its batches come in bursts)
+  const normalizedLimit = kind === "kinogo" && rateLimit === 0
+    ? 0
+    : typeof rateLimit === "number" && Number.isFinite(rateLimit) && rateLimit > 0
+      ? Math.min(30, Math.max(1, Math.round(rateLimit)))
+      : 8;
   const result = await query<ApiKeyInfo>(
-    `INSERT INTO user_api_keys (user_id, name, key_prefix, key_hash, rate_limit, kind)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO user_api_keys (user_id, name, key_prefix, key_hash, rate_limit, kind, origin)
+     VALUES ($1, $2, $3, $4, $5, $6, 'admin')
      RETURNING id, kind, name, key_prefix, rate_limit, created_at, last_used_at`,
     [userId, normalizedName, token.slice(0, 18), hashToken(token), normalizedLimit, kind],
   );

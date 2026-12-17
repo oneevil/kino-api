@@ -96,7 +96,7 @@ export function AccountPanel({
   }
 
   async function refreshAdminKeys() {
-    const response = await fetch("/api/auth/admin-keys");
+    const response = await fetch("/api/admin/keys/list");
     const data = await response.json();
     if (response.ok) setAdminKeys(data.data.keys);
   }
@@ -133,13 +133,14 @@ export function AccountPanel({
     }
     setCreatingKey(true);
     try {
-      const response = await fetch("/api/auth/admin-key-create", {
+      const response = await fetch("/api/admin/keys/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: createName.trim() || "Дополнительный ключ",
           userId: user.id,
-          rateLimit: typeof createRps === "number" && createRps > 0 ? createRps : defaultRps,
+          // a KinoGo server's key without a limit unless one is typed (its batches come in bursts)
+          rateLimit: typeof createRps === "number" && createRps > 0 ? createRps : createKinogo ? 0 : defaultRps,
           kind: createKinogo ? "kinogo" : "user",
         }),
       });
@@ -173,7 +174,7 @@ export function AccountPanel({
     }
     setSavingKeyId(keyId);
     try {
-      const response = await fetch("/api/auth/admin-key-update", {
+      const response = await fetch("/api/admin/keys/update", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -199,7 +200,7 @@ export function AccountPanel({
     if (!window.confirm("Отозвать этот API-ключ? Он сразу перестанет действовать."))
       return;
     try {
-      const response = await fetch("/api/auth/admin-key-revoke", {
+      const response = await fetch("/api/admin/keys/revoke", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ keyId }),
@@ -221,7 +222,7 @@ export function AccountPanel({
     )
       return;
     try {
-      const response = await fetch("/api/auth/admin-key-delete", {
+      const response = await fetch("/api/admin/keys/delete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ keyId }),

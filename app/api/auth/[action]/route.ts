@@ -3,8 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { query, withClient } from "@/lib/db";
 import {
   SESSION_COOKIE, activeApiKeys, consumeRateLimit, getCurrentUser, hashToken,
-  issueApiKey, randomToken, requestMeta, revokeCurrentSession, sessionCookie,
-  apiKeyKind, isAdminUser, issueAdminApiKey, allAdminApiKeys, updateApiKey, revokeApiKey, deleteApiKey,
+  issueApiKey, randomToken, requestMeta, revokeCurrentSession, sessionCookie, sessionDaysFor,
 } from "@/lib/auth";
 import { clearKinogoKeyCache } from "@/lib/kinogo/auth";
 import { invalidateKeyRateLimitCache as forgetKeyLimits } from "@/lib/rate-limit";
@@ -27,6 +26,11 @@ function result(data: unknown, status = 200) {
 
 function failure(message: string, status = 400, code = "INVALID_REQUEST") {
   return result({ error: { code, message } }, status);
+}
+
+/** the admin's key management moved to /api/admin/keys/* (under the address allowlist of /api/admin) */
+function movedToAdmin() {
+  return failure("Управление ключами перенесено в /api/admin/keys.", 410, "MOVED");
 }
 
 async function body(request: NextRequest) {
@@ -105,6 +109,7 @@ async function telegramVerify(request: NextRequest) {
   }
 
   const sessionToken = randomToken();
+  let verifiedTelegramId = "";
   const verified = await withClient(async (client) => {
     await client.query("BEGIN");
     try {
@@ -170,10 +175,13 @@ async function telegramVerify(request: NextRequest) {
         ],
       );
       await client.query("UPDATE telegram_login_challenges SET used_at=NOW() WHERE id=$1", [login.id]);
+      // an admin's session lives a week (a stolen cookie manages every key), anybody else's a month
+      verifiedTelegramId = login.telegram_id;
+      const days = sessionDaysFor({ telegram_id: login.telegram_id });
       await client.query(
         `INSERT INTO user_sessions (user_id,token_hash,expires_at,user_agent,ip_address)
-         VALUES ($1,$2,NOW() + INTERVAL '30 days',$3,NULLIF($4,'')::inet)`,
-        [user.rows[0].id, hashToken(sessionToken), meta.userAgent, meta.ip],
+         VALUES ($1,$2,NOW() + ($5 || ' days')::interval,$3,NULLIF($4,'')::inet)`,
+        [user.rows[0].id, hashToken(sessionToken), meta.userAgent, meta.ip, days],
       );
       await client.query("COMMIT");
       return "ok" as const;
@@ -183,10 +191,11 @@ async function telegramVerify(request: NextRequest) {
     }
   });
 
+  const verifiedDays = sessionDaysFor({ telegram_id: verifiedTelegramId });
   if (verified === "expired") return failure("Код ещё не создан, истёк или исчерпал число попыток. Начните заново.", 410, "CHALLENGE_EXPIRED");
   if (verified === "invalid") return failure("Неверный код. Проверьте сообщение от бота.", 401, "INVALID_CODE");
   const response = result({ data: { authenticated: true } });
-  response.cookies.set(sessionCookie(sessionToken));
+  response.cookies.set(sessionCookie(sessionToken, verifiedDays));
   return response;
 }
 
@@ -205,11 +214,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ act
       const user = await getCurrentUser();
       return user ? result({ data: { user, apiKeys: await activeApiKeys(user.id) } }) : failure("Необходимо войти в аккаунт.", 401, "UNAUTHORIZED");
     }
-    if (action === "admin-keys") {
-      const user = await getCurrentUser();
-      if (!user || !isAdminUser(user)) return failure("Доступ запрещён.", 403, "FORBIDDEN");
-      return result({ data: { keys: await allAdminApiKeys() } });
-    }
+    if (action === "admin-keys") return movedToAdmin();
     return failure("Маршрут не найден.", 404, "NOT_FOUND");
   } catch (cause) {
     console.error(cause);
@@ -232,61 +237,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
       invalidateKeyRateLimitCache(); // the old key is revoked: forget it now
       return result({ data: { token, shownOnce: true } }, 201);
     }
-    if (action === "admin-key-create") {
-      const user = await getCurrentUser();
-      if (!user || !isAdminUser(user)) return failure("Доступ запрещён.", 403, "FORBIDDEN");
-      const data = await body(request);
-      const name = String(data.name ?? "Дополнительный").trim().slice(0, 60);
-      const rawRps = data.rateLimit === null || data.rateLimit === undefined || data.rateLimit === "" ? 8 : Number(data.rateLimit);
-      if (!Number.isFinite(rawRps) || rawRps < 1 || rawRps > 30) {
-        return failure("Лимит запросов должен быть от 1 до 30 в секунду.", 400, "INVALID_RATE_LIMIT");
-      }
-      const kind = data.kind === undefined || data.kind === null || data.kind === "" ? "user" : apiKeyKind(data.kind);
-      if (!kind) return failure("Тип ключа: user или kinogo.", 400, "INVALID_REQUEST");
-      const targetUserId = typeof data.userId === "number" && Number.isSafeInteger(data.userId) && data.userId > 0 ? data.userId : user.id;
-      const created = await issueAdminApiKey({ userId: targetUserId, name, rateLimit: Math.round(rawRps), kind });
-      invalidateKeyRateLimitCache();
-      return result({ data: created }, 201);
-    }
-    if (action === "admin-key-update") {
-      const user = await getCurrentUser();
-      if (!user || !isAdminUser(user)) return failure("Доступ запрещён.", 403, "FORBIDDEN");
-      const data = await body(request);
-      const keyId = Number(data.keyId);
-      if (!Number.isSafeInteger(keyId) || keyId <= 0) return failure("Не указан ID ключа.");
-      if (typeof data.name !== "string") return failure("Не указано название ключа.");
-      const rawRps = data.rateLimit === null || data.rateLimit === undefined || data.rateLimit === "" ? 8 : Number(data.rateLimit);
-      if (!Number.isFinite(rawRps) || (rawRps !== 0 && (rawRps < 1 || rawRps > 30))) {
-        return failure("Лимит запросов должен быть от 1 до 30 в секунду или 0 — без лимита.", 400, "INVALID_RATE_LIMIT");
-      }
-      const kind = data.kind === undefined || data.kind === null || data.kind === "" ? null : apiKeyKind(data.kind);
-      if (data.kind !== undefined && data.kind !== null && data.kind !== "" && !kind) {
-        return failure("Тип ключа: user или kinogo.", 400, "INVALID_REQUEST");
-      }
-      await updateApiKey(keyId, data.name, Math.round(rawRps), kind);
-      invalidateKeyRateLimitCache();
-      return result({ data: { updated: true } });
-    }
-    if (action === "admin-key-revoke") {
-      const user = await getCurrentUser();
-      if (!user || !isAdminUser(user)) return failure("Доступ запрещён.", 403, "FORBIDDEN");
-      const data = await body(request);
-      const keyId = Number(data.keyId);
-      if (!Number.isSafeInteger(keyId) || keyId <= 0) return failure("Не указан ID ключа.");
-      await revokeApiKey(keyId);
-      invalidateKeyRateLimitCache();
-      return result({ data: { revoked: true } });
-    }
-    if (action === "admin-key-delete") {
-      const user = await getCurrentUser();
-      if (!user || !isAdminUser(user)) return failure("Доступ запрещён.", 403, "FORBIDDEN");
-      const data = await body(request);
-      const keyId = Number(data.keyId);
-      if (!Number.isSafeInteger(keyId) || keyId <= 0) return failure("Не указан ID ключа.");
-      await deleteApiKey(keyId);
-      invalidateKeyRateLimitCache();
-      return result({ data: { deleted: true } });
-    }
+    if (action.startsWith("admin-key")) return movedToAdmin();
     return failure("Маршрут не найден.", 404, "NOT_FOUND");
   } catch (cause) {
     console.error(cause);
