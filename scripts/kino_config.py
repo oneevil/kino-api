@@ -272,6 +272,8 @@ ENV_MAP: dict[str, str] = {
     "providers.kinopoisk.base_url": "KP_API_BASE",
     "providers.kinopoisk.rps": "KP_RPS",
     "providers.kinopoisk.daily_limit": "KP_DAILY_LIMIT",
+    "providers.kinopoisk.lazy_daily_limit": "KP_LAZY_DAILY_LIMIT",
+    "providers.kinopoisk.lazy_per_ip_daily_limit": "KP_LAZY_PER_IP_DAILY_LIMIT",
     "providers.kinopoisk.background_limit": "KP_BACKGROUND_LIMIT",
     # OMDb
     "providers.omdb.api_key": "OMDB_API_KEY",

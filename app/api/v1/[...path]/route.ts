@@ -5,13 +5,14 @@ import { authorize, error, finiteNumber, integer, isMasterApiKey, json, splitLis
 import { enrichTitleImages, enrichTitleOmdb, getOrFetchSkipMarkers, getSeasonSkipMarkers, parseSkipProviders, resolveSkipEpisode } from "@/lib/lazy-cache";
 import type { SkipProviderData } from "@/lib/skip-markers";
 import { type MediaType, type TitleRow, type SceneSeasonTitles, type AnimeFillerType, titleResource } from "@/lib/types";
-import { checkIpRateLimit } from "@/lib/rate-limit";
+import { checkIpRateLimit, extractClientIp } from "@/lib/rate-limit";
 import { memoizeAsync } from "@/lib/memoize";
 import { countryCodeForName, genreNamesForDb, labelLocale, localeKey, localizeCountry, localizeCountryCode, localizeGenre, requestLocale, type RequestLocale } from "@/lib/localization";
 import { decodeRecommendationCache, encodeRecommendationCache, isLegacyRecommendationCache, mergeCachedRecommendationResources, type CachedRecommendation } from "@/lib/recommendation-cache";
 import { buildRecommendationQuery } from "@/lib/recommendation-query";
 import { readSharedCache, readSharedCacheAny, withSharedSingleflight, writeSharedCache } from "@/lib/shared-cache";
 import { reserveProviderRequest } from "@/lib/provider-quota";
+import { kpLazyAllowedForIp, kpLazyDailyLimit } from "@/lib/kp-lazy";
 import { cachedEndpoint } from "@/lib/endpoint-cache";
 import { buildTitleSearchQuery, escapeLike } from "@/lib/title-search";
 import { buildDirectBatchQuery, directBatchId, isDirectBatchSource, type DirectBatchRow } from "@/lib/title-batch";
@@ -566,7 +567,16 @@ async function kinopoiskPerson(request: NextRequest, kpPersonId: number) {
   if (!row && !refresh && (await readSharedCache<boolean>(missingKey, "person"))) {
     return error(404, "NOT_FOUND", "Person not found");
   }
-  // the shared daily Kinopoisk budget, as the workers count it (a request past it is not made)
+  // only people the catalog already knows are fetched on demand: any other id is not asked of Kinopoisk at all
+  if (!row && !refresh) {
+    const known = await query("SELECT 1 FROM cast_crew WHERE kinopoisk_id=$1 LIMIT 1", [kpPersonId]);
+    if (!known.rows[0]) return error(404, "NOT_FOUND", "Person not found");
+  }
+  if (!refresh && !kpLazyAllowedForIp(extractClientIp(request.headers))) return staleResponse();
+  // the API's own daily share of Kinopoisk (KP_LAZY_DAILY_LIMIT), then the shared budget the workers count
+  // (a request past either is not made): one key cannot leave the workers without Kinopoisk for the day
+  const lazy = await reserveProviderRequest("kp-lazy", { dailyLimit: kpLazyDailyLimit() });
+  if (lazy !== "ok") return staleResponse();
   const kpDailyLimit = Number(process.env.KP_DAILY_LIMIT);
   const reservation = await reserveProviderRequest("kp", {
     dailyLimit: Number.isFinite(kpDailyLimit) && kpDailyLimit > 0 ? kpDailyLimit : null,
@@ -2148,8 +2158,12 @@ async function seasonSkipMarkers(
 async function people(request: NextRequest) {
   const { limit, page, offset } = pagination(request);
   const term = request.nextUrl.searchParams.get("q")?.trim();
-  if (term !== undefined && term !== "" && (term.length < 2 || term.length > 100)) {
+  if (term !== undefined && term.length > 100) {
     return error(400, "INVALID_REQUEST", "q must be 2 to 100 characters");
+  }
+  // one character: too broad to search (a scan of all cast_crew) — an empty page, as for no match
+  if (term !== undefined && term.length === 1) {
+    return json({ data: [], meta: meta(page, limit, 0, false) });
   }
   // a prefix search: % and _ in q are plain characters, not wildcards (q=%а% would scan and sort all of cast_crew)
   const values = term ? [`${escapeLike(term)}%`, limit + 1, offset] : [limit + 1, offset];

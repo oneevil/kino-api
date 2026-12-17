@@ -91,6 +91,9 @@ providers:
     rps: 15
     daily_limit: 30000
     background_limit: 25000
+    # on-demand person fetches from the API: their own daily share and a per-address cap
+    lazy_daily_limit: 3000
+    lazy_per_ip_daily_limit: 300
 
   omdb:
     enabled: true
