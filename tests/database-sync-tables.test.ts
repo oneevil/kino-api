@@ -13,6 +13,11 @@ describe("/api/v1/sync tables", () => {
     }
   });
 
+  it("never syncs trackers' sessions, journals or the raw tracks queue", () => {
+    const tables = configuredTables("titles,kg_kv,kg_panel_audit,kg_events,probe_inbox,kg.seed_log");
+    expect([...tables]).toEqual(["titles"]);
+  });
+
   it("refuses an empty list instead of syncing every table", () => {
     expect(() => configuredTables("")).toThrow(/SYNC_TABLES is empty/);
     expect(() => configuredTables(" , ")).toThrow(/SYNC_TABLES is empty/);

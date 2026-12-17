@@ -29,6 +29,9 @@ function quote(value: string) {
 export const NEVER_SYNCED_TABLES: ReadonlySet<string> = new Set([
   "users", "user_api_keys", "user_sessions", "telegram_login_challenges",
   "auth_rate_limits", "api_key_rate_limits", "ip_rate_limits", "api_migrations",
+  // trackers' sessions and accounts (kg_kv), the panel's and KinoGo's journals, the raw tracks queue, mail tokens
+  "kg_kv", "kg_panel_audit", "kg_events", "probe_inbox", "email_action_tokens",
+  "kg.seed_log", "kg.probe_log", "kg.rel_submit_log", "kg.hash_miss",
 ]);
 
 /** The tables to sync: SYNC_TABLES less NEVER_SYNCED_TABLES. An empty list is an error, not "every table". */

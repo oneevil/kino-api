@@ -126,6 +126,16 @@ export const FORBIDDEN_PUBLIC_TABLES = Object.freeze([
   "database_sync_changes",
   "recommendation_cache",
   "recommendation_person_cache",
+  // trackers' sessions and accounts (kg_kv), the panel's and KinoGo's journals, the raw tracks queue, mail tokens
+  "kg_kv",
+  "kg_panel_audit",
+  "kg_events",
+  "probe_inbox",
+  "email_action_tokens",
+  "kg.seed_log",
+  "kg.probe_log",
+  "kg.rel_submit_log",
+  "kg.hash_miss",
 ]);
 
 /** TOC object types that are safe and necessary in a data dump. */

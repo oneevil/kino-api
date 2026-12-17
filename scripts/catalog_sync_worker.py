@@ -100,6 +100,9 @@ TECHNICAL_SYNC_TABLES = frozenset({
     "api_migrations", "external_dump_state", "imdb_dataset_state",
     "skipdb_segments", "skipdb_sync_state", "stg_imdb_akas",
     "stg_imdb_covered_seasons", "stg_imdb_episodes", "stg_imdb_ratings",
+    # trackers' sessions and accounts (kg_kv), the panel's and KinoGo's journals, the raw tracks queue, mail tokens
+    "kg_kv", "kg_panel_audit", "kg_events", "probe_inbox", "email_action_tokens",
+    "kg.seed_log", "kg.probe_log", "kg.rel_submit_log", "kg.hash_miss",
 })
 
 # Optional per-table column exclusions.  Empty by default: the source is the
